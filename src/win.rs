@@ -12,8 +12,8 @@ use windows_sys::Win32::{
     System::{
         JobObjects::*,
         Registry::{
-            RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
-            HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RRF_RT_REG_SZ,
+            RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY,
+            HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RRF_RT_REG_SZ,
         },
         Services::*,
         Threading::*,
@@ -299,7 +299,10 @@ pub fn service_binary() -> Option<String> {
 fn service_is_ours(binary: &str, dir: &Path) -> bool {
     let binary = binary.replace('/', "\\").to_ascii_lowercase();
     let binary = binary.trim_start_matches('"');
-    let mut dir = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let mut dir = dir
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
     while dir.ends_with('\\') {
         dir.pop();
     }
@@ -313,15 +316,22 @@ pub fn service_ours() -> bool {
 }
 fn install_service(command: &str, strategy: &str) -> Res<()> {
     unsafe {
-        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
+        let manager = OpenSCManagerW(
+            null(),
+            null(),
+            SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE,
+        );
         if manager.is_null() {
             return Err("Запустите GoRe от имени администратора".into());
         }
         let name = wide("zapret");
         let display = wide("zapret");
         let binary = wide(command);
-        let service =
-            OpenServiceW(manager, name.as_ptr(), SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS);
+        let service = OpenServiceW(
+            manager,
+            name.as_ptr(),
+            SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS,
+        );
         let ok = if service.is_null() {
             let handle = CreateServiceW(
                 manager,
@@ -469,6 +479,19 @@ impl Job {
             Ok(job)
         }
     }
+    pub fn stop_and_wait(&self) -> Res<()> {
+        if self.active() && unsafe { TerminateJobObject(self.0 as _, 0) } == 0 {
+            return Err("Не удалось остановить предыдущее подключение".into());
+        }
+        let start = std::time::Instant::now();
+        while self.active() {
+            if start.elapsed() >= std::time::Duration::from_secs(3) {
+                return Err("Предыдущее подключение ещё завершает работу".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+        Ok(())
+    }
     pub fn active(&self) -> bool {
         unsafe {
             let mut j: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = zeroed();
@@ -508,6 +531,91 @@ impl Job {
             }
         }
         Ok(child)
+    }
+    pub fn probe(out: serde_json::Value, test: bool) -> Res<(Self, u16, String)> {
+        use serde_json::json;
+        use windows_sys::Win32::Security::Cryptography::{
+            BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        };
+        let mut bytes = [0u8; 18];
+        if unsafe {
+            BCryptGenRandom(
+                std::ptr::null_mut(),
+                bytes.as_mut_ptr(),
+                bytes.len() as u32,
+                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+            )
+        } != 0
+        {
+            return Err("Не удалось защитить локальный порт проверки".into());
+        }
+        let password: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let user = "gore-probe";
+        let port = free_port()?;
+        let folder = std::env::current_exe().map_err(|_| "Путь приложения недоступен")?;
+        let job = Self::new()?;
+        let mut child = if out["transport"]["type"] == "xhttp" {
+            let mut cfg = links::xray_config(&out, port)?;
+            // Xray's HTTP inbound supports explicit proxy authentication.
+            cfg["inbounds"][0]["protocol"] = json!("http");
+            cfg["inbounds"][0]["settings"] = json!({"accounts":[{"user":user,"pass":password}]});
+            let file = tempfile::Builder::new()
+                .prefix("gore-probe-")
+                .suffix(".json")
+                .tempfile()
+                .map_err(|_| "Не удалось создать временную конфигурацию")?;
+            std::fs::write(file.path(), cfg.to_string())
+                .map_err(|_| "Не удалось сохранить конфигурацию Xray")?;
+            let mut cmd = Command::new(folder.with_file_name("xray.exe"));
+            cmd.args(["run", "-c"]).arg(file.path());
+            let mut child = Self::spawn(&job, cmd, None, "Встроенный Xray недоступен")?;
+            Self::await_probe_port(&mut child, port)?;
+            child
+        } else {
+            let mut cfg = links::config(out, false);
+            cfg["inbounds"][0]["listen_port"] = json!(port);
+            cfg["inbounds"][0]["users"] = json!([{"username":user,"password":password}]);
+            if !test {
+                cfg["route"]["default_domain_resolver"] = json!("local");
+                cfg["dns"] = json!({"servers":[{"type":"local","tag":"local"}]});
+            }
+            let mut cmd = Command::new(folder.with_file_name("sing-box.exe"));
+            cmd.args(["run", "-c", "stdin"]);
+            let mut child = Self::spawn(
+                &job,
+                cmd,
+                Some(&serde_json::to_vec(&cfg).unwrap()),
+                "Встроенный sing-box недоступен",
+            )?;
+            Self::await_probe_port(&mut child, port)?;
+            child
+        };
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok((job, port, password))
+    }
+    fn await_probe_port(child: &mut std::process::Child, port: u16) -> Res<()> {
+        let start = std::time::Instant::now();
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        loop {
+            if child
+                .try_wait()
+                .map_err(|_| "Не удалось проверить ядро")?
+                .is_some()
+            {
+                return Err("Ядро не приняло профиль".into());
+            }
+            if std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_millis(50))
+                .is_ok()
+            {
+                return Ok(());
+            }
+            if start.elapsed() >= std::time::Duration::from_secs(3) {
+                return Err("Ядро не открыло порт проверки".into());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
     }
     pub fn vpn(d: &Db, custom: bool, warp: bool) -> Res<Self> {
         let sb = std::env::current_exe()
@@ -589,12 +697,16 @@ impl Job {
                 children.push(Self::spawn(&job, cmd, Some(&data), "Не найдено ядро VPN")?);
             }
         }
-        std::thread::sleep(std::time::Duration::from_millis(
-            if children.len() > 1 { 700 } else { 450 },
-        ));
+        std::thread::sleep(std::time::Duration::from_millis(if children.len() > 1 {
+            700
+        } else {
+            450
+        }));
         for child in &mut children {
             if child.try_wait().ok().flatten().is_some() {
-                return Err("Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into());
+                return Err(
+                    "Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into(),
+                );
             }
         }
         if !job.active() {
@@ -612,8 +724,8 @@ impl Job {
     }
 }
 fn free_port() -> Res<u16> {
-    let listener =
-        std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| "Нет свободного локального порта")?;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")
+        .map_err(|_| "Нет свободного локального порта")?;
     listener
         .local_addr()
         .map(|a| a.port())

@@ -5,6 +5,7 @@ mod flow;
 mod links;
 mod recovery;
 mod qr;
+mod probe;
 mod system_proxy;
 mod routes;
 mod startup;
@@ -27,6 +28,65 @@ struct Session {
     custom: bool,
     warp: bool,
 }
+fn select_server(run: &mut Session, db: &mut Db, index: usize, save: impl FnOnce(&Db) -> Res<()>, start: impl Fn(&Db) -> Res<win::Job>) -> Res<String> {
+    if index >= db.items.len() { return Err("Сервер больше не доступен".into()); }
+    if run.vpn.is_none() {
+        db.selected = index;
+        save(db)?;
+        return Ok(String::new());
+    }
+    if run.warp || run.custom { return Err("Сначала отключите текущий профиль".into()); }
+    if db.selected == index { return Ok(String::new()); }
+    let previous = db.selected;
+    if let Some(job) = &run.vpn { job.stop_and_wait()?; }
+    run.vpn = None;
+    db.selected = index;
+    let switched = start(db).and_then(|job| {save(db)?;Ok(job)});
+    match switched {
+        Ok(job) => {
+            run.vpn = Some(job);
+            Ok("Сервер переключён".into())
+        }
+        Err(error) => {
+            db.selected = previous;
+            match start(db) {
+                Ok(job) => {
+                    run.vpn = Some(job);
+                    Err(format!("Переключение не удалось. Прежний сервер восстановлен. {error}"))
+                }
+                Err(_) => {
+                    run.proxy = None;
+                    Err(format!("Переключение не удалось. VPN отключён. {error}"))
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn active_server_switch_and_failed_switch_restore() {
+    let core=std::env::current_exe().unwrap().with_file_name("sing-box.exe");
+    if !core.exists() { std::fs::copy("dist/sing-box.exe", &core).unwrap(); }
+    let mut db=Db::default();
+    db.merge(String::new(),"trojan://a@localhost:443#First
+trojan://b@localhost:443#Second
+trojan://c@localhost:443#Broken").unwrap();
+    let start=|db:&Db|{
+        if db.selected==2{return Err("broken test profile".into())}
+        let (_,profile)=links::parse(&db.items[db.selected].link).unwrap();
+        let (job,_,_)=win::Job::probe(profile,true)?;
+        Ok(job)
+    };
+    let mut session=Session{vpn:Some(start(&db).unwrap()),..Default::default()};
+    assert!(select_server(&mut session,&mut db,1,|db|{assert_eq!(db.selected,1);Ok(())},start).is_ok());
+    assert_eq!(db.selected,1);
+    assert!(session.vpn.as_ref().unwrap().active());
+    let res=select_server(&mut session,&mut db,2,|_|panic!("Broken profile must not be saved"),start);
+    assert!(res.unwrap_err().contains("Прежний сервер восстановлен"));
+    assert_eq!(db.selected,1);
+    assert!(session.vpn.as_ref().unwrap().active());
+}
+
 static LOCK: Mutex<()> = Mutex::new(());
 #[tauri::command]
 async fn read() -> Res<Value> {
@@ -212,6 +272,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     }
     let mut d = Db::read()?;
     d.folder = flow::path().display().to_string();
+    if op == "select" { return select_server(&mut run, &mut d, i, Db::save, |db|win::Job::vpn(db,false,false)); }
     if run.vpn.is_some()
         && !matches!(
             op.as_str(),
@@ -236,7 +297,6 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             }
             msg = reports.join(" · ")
         }
-        "select" if i < d.items.len() => d.selected = i,
         "remove" | "group" => d.remove(i, op == "group")?,
         "tun" if arg == "yes" && !win::admin() => {
             return Err("Для TUN нужны права администратора".into())
@@ -442,48 +502,13 @@ fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, 
 }
 #[tauri::command]
 async fn probe_server(index: usize) -> Res<u64> {
-    let (host, port) = {
+    let profile = {
         let _guard = LOCK.lock().unwrap();
         let db = Db::read()?;
         let entry = db.items.get(index).ok_or("Выберите сервер")?;
-        let (_, profile) = links::parse(&entry.link).ok_or("Профиль не поддерживается")?;
-        let host = profile["server"]
-            .as_str()
-            .ok_or("Не указан сервер")?
-            .to_owned();
-        let port = profile["server_port"].as_u64().ok_or("Не указан порт")? as u16;
-        if matches!(profile["type"].as_str(), Some("hysteria2" | "tuic")) {
-            return Err("Этот сервер использует UDP. Проверка TCP для него недоступна".into());
-        }
-        (host, port)
+        links::parse(&entry.link).ok_or("Профиль не поддерживается")?.1
     };
-    let (send, receive) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        use std::{
-            net::{TcpStream, ToSocketAddrs},
-            time::{Duration, Instant},
-        };
-        let result = (|| {
-            let addresses = (host.as_str(), port)
-                .to_socket_addrs()
-                .map_err(|_| "Не удалось определить адрес сервера")?;
-            for address in addresses.take(3) {
-                let start = Instant::now();
-                if TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok() {
-                    return Ok(start.elapsed().as_millis() as u64);
-                }
-            }
-            Err("Сервер не ответил по TCP")
-        })();
-        let _ = send.send(result);
-    });
-    let result = tauri::async_runtime::spawn_blocking(move || {
-        receive.recv_timeout(std::time::Duration::from_secs(7))
-    })
-    .await
-    .map_err(|_| "Ошибка проверки")?
-    .map_err(|_| "Время проверки истекло")?
-    .map_err(str::to_string);
+    let result = probe::measure(profile).await;
     diag::result("probeServer", &result);
     result
 }

@@ -14,11 +14,11 @@ function page(n){
  record(['home','servers','zapret','warp','routing','preferences'][n]);
  $('warp').hidden=n!==3;$('routes').hidden=n!==4;
  if(n===2&&db)checkFlow("check");
- document.querySelectorAll('nav button').forEach((el,k)=>el.classList.toggle('active',n===k));
+ document.querySelectorAll('nav button').forEach(el=>{const selected=n===Number(el.dataset.page);el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
  $('probe').hidden=n!==1||!db?.rows.length;
  $('home').hidden=n>1;$('hero').hidden=n!==0;$('servers').hidden=n!==1;$('zap').hidden=n!==2;$('settings').hidden=n!==5;
 }
-document.querySelectorAll('nav button').forEach((el,k)=>el.onclick=()=>page(k));
+document.querySelectorAll('nav button').forEach(el=>el.onclick=()=>page(Number(el.dataset.page)));
 $('zbadge').onclick=()=>page(2);$('ver').onclick=()=>page(5);
 function el(tag,txt,cls){const node=document.createElement(tag);node.textContent=txt;node.className=cls||'';return node}
 function render(){
@@ -46,7 +46,7 @@ function render(){
   const targets=[];
   if(g.rows[0][0].group!=null){
    const check=el('button','','groupProbe');
-   check.title='Проверить TCP-задержку серверов подписки';
+   check.title='Проверить задержку через туннели подписки';
    check.setAttribute('aria-label','Проверить задержку серверов подписки');
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
@@ -120,9 +120,9 @@ function showZapDialog(d){
  dialog.showModal();
 }
 async function act(op,arg='',i=0){
- if(busy){note('Дождитесь завершения операции');render();return}busy=true;$('add').textContent=['add','reload'].includes(op)?'Загрузка…':'＋ Добавить';
+ if(busy){note('Дождитесь завершения операции');render();return}busy=true;if(op==='select'&&live.vpn&&!live.custom&&!live.warp&&db.selected!==i)$('state').textContent='Переключаем сервер…';$('add').textContent=['add','reload'].includes(op)?'Загрузка…':'＋ Добавить';
  try{const msg=await call('change',{op,arg,i});if(op==='add')$('input').value='';await refresh();note(msg);return true}
- catch(e){note(e);if(db)render();return false}finally{busy=false;$('add').textContent='＋ Добавить'}
+ catch(e){if(op==='select'){try{await refresh()}catch{if(db)render()}}else if(db)render();note(e);return false}finally{busy=false;$('add').textContent='＋ Добавить'}
 }
 $('paste').onclick=async e=>{
  if(!e.isTrusted)return;
@@ -187,7 +187,7 @@ initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidde
 
 $('probe').onclick=async()=>{
  const button=$('probe');button.disabled=true;
- try{const result=await call('probe_server',{index:db.selected});note('TCP до сервера: '+result+' мс. Это время установки соединения, без проверки VPN.')}
+ try{const result=await call('probe_server',{index:db.selected});note('Запрос через туннель: '+result+' мс')}
  catch(error){note(error)}finally{button.disabled=false}
 };
 let loadedZapList=null;
@@ -222,10 +222,10 @@ async function probeSubscription(card,button,targets){
    const {index,result}=targets[cursor++];
    try{
     const ms=await call('probe_server',{index});
-    result.textContent=ms+' мс';result.title='Время подключения по TCP';
+    result.textContent=ms+' мс';result.title='Время запроса через туннель';
    }catch(error){
     const reason=String(error);
-    result.textContent=reason.includes('UDP')?'UDP':'Нет ответа';result.title=reason;
+    result.textContent='Нет ответа';result.title=reason;
    }
   }
  }
