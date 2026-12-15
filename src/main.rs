@@ -1,11 +1,13 @@
 #![windows_subsystem = "windows"]
-mod clipboard;mod tray;mod diag;
+mod clipboard;
+mod diag;
 mod flow;
 mod links;
 mod recovery;
 mod routes;
 mod startup;
 mod store;
+mod tray;
 mod warp;
 mod win;
 mod zap;
@@ -238,7 +240,9 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             return Err("Для TUN нужны права администратора".into())
         }
         "pref" => match arg.as_str() {
-            "start_hidden"=>d.prefs.start_hidden=i!=0,"hide_on_close"=>d.prefs.hide_on_close=i!=0,"admin" => d.prefs.admin = i != 0,
+            "start_hidden" => d.prefs.start_hidden = i != 0,
+            "hide_on_close" => d.prefs.hide_on_close = i != 0,
+            "admin" => d.prefs.admin = i != 0,
             "vpn" => {
                 if i != 0 && d.items.is_empty() {
                     return Err("Сначала добавьте сервер VPN".into());
@@ -339,7 +343,8 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     if run.vpn.is_some() && op.starts_with("rule") || run.vpn.is_some() && op == "routeMode" {
         msg = "Правила применятся при следующем подключении".into()
     }
-    d.save()?;tray::set_hide(d.prefs.hide_on_close);
+    d.save()?;
+    tray::set_hide(d.prefs.hide_on_close);
     Ok(msg)
 }
 #[tauri::command]
@@ -427,6 +432,53 @@ fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, 
     result?;
     Ok(window.is_maximized().unwrap_or(false))
 }
+#[tauri::command]
+async fn probe_server(index: usize) -> Res<u64> {
+    let (host, port) = {
+        let _guard = LOCK.lock().unwrap();
+        let db = Db::read()?;
+        let entry = db.items.get(index).ok_or("Выберите сервер")?;
+        let (_, profile) = links::parse(&entry.link).ok_or("Профиль не поддерживается")?;
+        let host = profile["server"]
+            .as_str()
+            .ok_or("Не указан сервер")?
+            .to_owned();
+        let port = profile["server_port"].as_u64().ok_or("Не указан порт")? as u16;
+        if matches!(profile["type"].as_str(), Some("hysteria2" | "tuic")) {
+            return Err("Этот сервер использует UDP. Проверка TCP для него недоступна".into());
+        }
+        (host, port)
+    };
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        use std::{
+            net::{TcpStream, ToSocketAddrs},
+            time::{Duration, Instant},
+        };
+        let result = (|| {
+            let addresses = (host.as_str(), port)
+                .to_socket_addrs()
+                .map_err(|_| "Не удалось определить адрес сервера")?;
+            for address in addresses.take(3) {
+                let start = Instant::now();
+                if TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok() {
+                    return Ok(start.elapsed().as_millis() as u64);
+                }
+            }
+            Err("Сервер не ответил по TCP")
+        })();
+        let _ = send.send(result);
+    });
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        receive.recv_timeout(std::time::Duration::from_secs(7))
+    })
+    .await
+    .map_err(|_| "Ошибка проверки")?
+    .map_err(|_| "Время проверки истекло")?
+    .map_err(str::to_string);
+    diag::result("probeServer", &result);
+    result
+}
 fn main() {
     if !startup::boot() {
         return;
@@ -434,12 +486,26 @@ fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
-        .plugin(tauri_plugin_single_instance::init(|app, _, _|tray::show(app)))
-        .setup(|app|{start_update_loop(app.handle().clone());if tray::setup(app).is_err(){diag::log("tray","unavailable");tray::show(app.handle());}Ok(())})
-        .on_window_event(|w,e|{if let tauri::WindowEvent::CloseRequested{api,..}=e{tray::close(w,api)}})
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::show(app)
+        }))
+        .setup(|app| {
+            start_update_loop(app.handle().clone());
+            if tray::setup(app).is_err() {
+                diag::log("tray", "unavailable");
+                tray::show(app.handle());
+            }
+            Ok(())
+        })
+        .on_window_event(|w, e| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                tray::close(w, api)
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            probe_server,
             read,
             status,
             change,
@@ -447,7 +513,10 @@ fn main() {
             flow::flow,
             zap::zap,
             startup::processes,
-            window_control,clipboard::clipboard_text,tray::tray_show,tray::tray_update,
+            window_control,
+            clipboard::clipboard_text,
+            tray::tray_show,
+            tray::tray_update,
             diag::ui_event
         ])
         .build(tauri::generate_context!())

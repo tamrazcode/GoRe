@@ -42,8 +42,7 @@ fn fake_info(dir: &Path) -> Value {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_ascii_lowercase();
-            if lower.ends_with(".bin") && !lower.starts_with("active_") && entry.path().is_file()
-            {
+            if lower.ends_with(".bin") && !lower.starts_with("active_") && entry.path().is_file() {
                 files.push(name);
             }
         }
@@ -95,7 +94,9 @@ fn apply_running() -> Res<String> {
         return Ok(String::new());
     }
     if !win::admin() {
-        return Ok(" Настройка применится после перезапуска службы zapret от администратора.".into());
+        return Ok(
+            " Настройка применится после перезапуска службы zapret от администратора.".into(),
+        );
     }
     let mut d = Db::read()?;
     d.folder = flow::path().display().to_string();
@@ -110,7 +111,10 @@ fn apply_running() -> Res<String> {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     if win::external() {
-        return Err("Настройка сохранена, но процесс winws2 ещё завершается. Перезапустите службу вручную.".into());
+        return Err(
+            "Настройка сохранена, но процесс winws2 ещё завершается. Перезапустите службу вручную."
+                .into(),
+        );
     }
     if let Err(e) = win::start_zap_service(&d, &d.strategy) {
         return Err(format!(
@@ -168,7 +172,8 @@ async fn fetch_text(url: &str, max: usize) -> Res<String> {
         .error_for_status()
         .map_err(|_| "GitHub вернул ошибку")?;
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| "Загрузка прервана")? {
+    while let Some(chunk) = response.chunk().await.map_err(|_| "Загрузка прервана")?
+    {
         if bytes.len() + chunk.len() > max {
             return Err("Ответ GitHub слишком большой".into());
         }
@@ -360,7 +365,10 @@ fn timestamps_enabled() -> Option<bool> {
         .lines()
         .find(|l| l.to_ascii_lowercase().contains("timestamps"))?;
     let line = line.to_ascii_lowercase();
-    Some(line.contains("enabled") || (line.contains("включ") && !line.contains("выключ") && !line.contains("отключ")))
+    Some(
+        line.contains("enabled")
+            || (line.contains("включ") && !line.contains("выключ") && !line.contains("отключ")),
+    )
 }
 
 fn add_line(lines: &mut Vec<Value>, level: &str, text: impl Into<String>) {
@@ -431,7 +439,11 @@ fn diagnostics(dir: &Path) -> (Vec<Value>, Vec<String>) {
                 ],
             );
             if timestamps_enabled() == Some(true) {
-                add_line(&mut lines, "ok", "TCP timestamps были отключены и успешно включены.");
+                add_line(
+                    &mut lines,
+                    "ok",
+                    "TCP timestamps были отключены и успешно включены.",
+                );
             } else {
                 add_line(
                     &mut lines,
@@ -455,7 +467,11 @@ fn diagnostics(dir: &Path) -> (Vec<Value>, Vec<String>) {
     } else {
         add_line(&mut lines, "ok", "Adguard не найден.");
     }
-    let killer: Vec<String> = services.iter().filter(|s| s.contains("killer")).cloned().collect();
+    let killer: Vec<String> = services
+        .iter()
+        .filter(|s| s.contains("killer"))
+        .cloned()
+        .collect();
     if killer.is_empty() {
         add_line(&mut lines, "ok", "Службы Killer не найдены.");
     } else {
@@ -471,12 +487,19 @@ fn diagnostics(dir: &Path) -> (Vec<Value>, Vec<String>) {
         .cloned()
         .collect();
     if intel.is_empty() {
-        add_line(&mut lines, "ok", "Intel Connectivity Network Service не найдена.");
+        add_line(
+            &mut lines,
+            "ok",
+            "Intel Connectivity Network Service не найдена.",
+        );
     } else {
         add_line(
             &mut lines,
             "err",
-            format!("Найдена служба Intel Connectivity Network: {}", intel.join(", ")),
+            format!(
+                "Найдена служба Intel Connectivity Network: {}",
+                intel.join(", ")
+            ),
         );
     }
     let checkpoint: Vec<String> = services
@@ -526,7 +549,11 @@ fn diagnostics(dir: &Path) -> (Vec<Value>, Vec<String>) {
             .to_ascii_lowercase()
             .starts_with(&onedrive.to_ascii_lowercase())
     {
-        add_line(&mut lines, "err", "Zapret установлен внутри папки OneDrive.");
+        add_line(
+            &mut lines,
+            "err",
+            "Zapret установлен внутри папки OneDrive.",
+        );
     } else {
         add_line(&mut lines, "ok", "Папка OneDrive не используется.");
     }
@@ -556,7 +583,10 @@ fn diagnostics(dir: &Path) -> (Vec<Value>, Vec<String>) {
         add_line(
             &mut lines,
             "warn",
-            format!("Найдены VPN-службы (могут конфликтовать): {}", vpn.join(", ")),
+            format!(
+                "Найдены VPN-службы (могут конфликтовать): {}",
+                vpn.join(", ")
+            ),
         );
     }
     let interfaces = subkeys(
@@ -655,7 +685,10 @@ fn clean_conflicts() -> Res<String> {
     if removed.is_empty() {
         Ok("Конфликтующие службы не найдены.".into())
     } else {
-        Ok(format!("Удалены конфликтующие службы: {}", removed.join(", ")))
+        Ok(format!(
+            "Удалены конфликтующие службы: {}",
+            removed.join(", ")
+        ))
     }
 }
 
@@ -668,7 +701,11 @@ fn clear_discord() -> String {
         ("Discord.exe", "Discord", "discord"),
         ("DiscordPTB.exe", "Discord PTB", "discordptb"),
         ("DiscordCanary.exe", "Discord Canary", "discordcanary"),
-        ("DiscordDevelopment.exe", "Discord Development", "discorddevelopment"),
+        (
+            "DiscordDevelopment.exe",
+            "Discord Development",
+            "discorddevelopment",
+        ),
     ];
     let mut report = Vec::new();
     let mut found = false;
@@ -725,13 +762,43 @@ fn service_status() -> Value {
         .unwrap_or_else(|| "—".into());
     let running = win::external();
     let mut lines = Vec::new();
-    add_line(&mut lines, if state == Some(4) { "ok" } else { "info" }, format!("Служба zapret: {word}"));
+    add_line(
+        &mut lines,
+        if state == Some(4) { "ok" } else { "info" },
+        format!("Служба zapret: {word}"),
+    );
     add_line(&mut lines, "info", format!("Бинарник службы: {binary}"));
-    add_line(&mut lines, if ours { "ok" } else { "warn" }, format!("Бинарник принадлежит GoRe: {}", if ours { "да" } else { "нет" }));
-    add_line(&mut lines, "info", format!("Стратегия, записанная в службе: {strategy}"));
-    add_line(&mut lines, "info", format!("Выбранная стратегия GoRe: {db_strategy}"));
+    add_line(
+        &mut lines,
+        if ours { "ok" } else { "warn" },
+        format!(
+            "Бинарник принадлежит GoRe: {}",
+            if ours { "да" } else { "нет" }
+        ),
+    );
+    add_line(
+        &mut lines,
+        "info",
+        format!("Стратегия, записанная в службе: {strategy}"),
+    );
+    add_line(
+        &mut lines,
+        "info",
+        format!("Выбранная стратегия GoRe: {db_strategy}"),
+    );
     add_line(&mut lines, "info", format!("Flowseal: {flow_version}"));
-    add_line(&mut lines, if running { "warn" } else { "ok" }, format!("Процессы winws/winws2: {}", if running { "запущены" } else { "не запущены" }));
+    add_line(
+        &mut lines,
+        if running { "warn" } else { "ok" },
+        format!(
+            "Процессы winws/winws2: {}",
+            if running {
+                "запущены"
+            } else {
+                "не запущены"
+            }
+        ),
+    );
     json!({"title":"Статус службы zapret","lines":lines})
 }
 
@@ -800,9 +867,73 @@ fn run_tests(dir: &Path) -> Res<String> {
     }
 }
 
+fn user_list(dir: &Path, kind: &str) -> Res<PathBuf> {
+    let name = match kind {
+        "domains" => "list-general-user.txt",
+        "exclude" => "list-exclude-user.txt",
+        "ip" => "ipset-exclude-user.txt",
+        _ => return Err("Неизвестный список".into()),
+    };
+    let folder = dir.join("lists");
+    if flow::installed().is_none() || !folder.is_dir() {
+        return Err("Сначала установите Flowseal".into());
+    }
+    Ok(folder.join(name))
+}
+
 pub async fn run(action: &str, payload: Value) -> Res<Value> {
     let dir = flow::path();
     match action {
+        "listRead" | "listSave" => {
+            if flow::busy() {
+                return Err("Дождитесь окончания операции Flowseal".into());
+            }
+            let path = user_list(&dir, payload["kind"].as_str().unwrap_or(""))?;
+            if action == "listRead" {
+                use std::io::Read;
+                let mut text = String::new();
+                match fs::File::open(&path) {
+                    Ok(file) => {
+                        file.take(262145)
+                            .read_to_string(&mut text)
+                            .map_err(|_| io_err())?;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(_) => return Err(io_err()),
+                }
+                if text.len() > 262144 {
+                    return Err("Список больше 256 КиБ".into());
+                }
+                return Ok(json!({"text": text.trim_start_matches('﻿')}));
+            }
+            let text = payload["text"]
+                .as_str()
+                .ok_or("Передайте содержимое списка")?;
+            if text.len() > 262144 || text.contains('\0') {
+                return Err("Недопустимый размер или символы списка".into());
+            }
+            use std::io::Write;
+            let mut file =
+                tempfile::NamedTempFile::new_in(path.parent().unwrap()).map_err(|_| io_err())?;
+            let placeholder = if payload["kind"] == "ip" {
+                "203.0.113.113/32"
+            } else {
+                "domain.example.abc"
+            };
+            let text = if text
+                .lines()
+                .any(|line| !line.trim().is_empty() && !line.trim().starts_with('#'))
+            {
+                text
+            } else {
+                placeholder
+            };
+            writeln!(file, "{}", text.trim_end()).map_err(|_| io_err())?;
+            file.persist(path).map_err(|_| io_err())?;
+            Ok(
+                json!({"message":"Список сохранён. Перезапустите стратегию, чтобы применить изменения.", "text": text.trim_end()}),
+            )
+        }
         "game" => {
             let mode = payload["mode"].as_str().unwrap_or("");
             let tcp = payload["tcp"].as_str().unwrap_or("");
@@ -842,7 +973,9 @@ pub async fn run(action: &str, payload: Value) -> Res<Value> {
             } else {
                 "Диагностика завершена: найдены конфликтующие службы."
             };
-            Ok(json!({"message": message, "dialog": {"title": "Диагностика Zapret", "lines": lines, "conflicts": conflicts}}))
+            Ok(
+                json!({"message": message, "dialog": {"title": "Диагностика Zapret", "lines": lines, "conflicts": conflicts}}),
+            )
         }
         "cleanConflicts" => Ok(json!({"message": clean_conflicts()?})),
         "discordClear" => Ok(json!({"message": clear_discord()})),

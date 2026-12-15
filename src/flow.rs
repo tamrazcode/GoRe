@@ -108,11 +108,7 @@ fn valid_port_range(raw: &str) -> bool {
 }
 pub fn game_filter_status(dir: &Path) -> (String, String, String) {
     let Ok(text) = fs::read_to_string(dir.join("utils").join("game_filter.enabled")) else {
-        return (
-            "disabled".into(),
-            "1024-65535".into(),
-            "1024-65535".into(),
-        );
+        return ("disabled".into(), "1024-65535".into(), "1024-65535".into());
     };
     let mut mode = String::new();
     let mut tcp_range = "1024-65535".to_string();
@@ -184,7 +180,10 @@ pub fn youtube_ws_status(dir: &Path) -> String {
         Ok(text) => {
             let mut found = String::new();
             for line in text.lines() {
-                let line = line.trim().trim_start_matches('\u{feff}').to_ascii_lowercase();
+                let line = line
+                    .trim()
+                    .trim_start_matches('\u{feff}')
+                    .to_ascii_lowercase();
                 if let Some(value) = line.strip_prefix("mode=") {
                     if !value.is_empty()
                         && value
@@ -242,7 +241,9 @@ pub fn service_command(dir: &Path, strategy: &str) -> Res<String> {
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or("Неверное имя стратегии")?;
-    if name != strategy || !win::strategies(&dir.display().to_string()).contains(&strategy.to_string()) {
+    if name != strategy
+        || !win::strategies(&dir.display().to_string()).contains(&strategy.to_string())
+    {
         return Err("Проверьте папку Flowseal".into());
     }
     let exe = dir.join("bin").join("winws2.exe");
@@ -514,7 +515,7 @@ async fn flow_inner(app: tauri::AppHandle, mode: String) -> Res<Value> {
     let dest = path();
     let current = local(&dest);
     let client = reqwest::Client::builder()
-        .user_agent("GoRe/0.2.7")
+        .user_agent("GoRe/0.2.8")
         .https_only(true)
         .timeout(Duration::from_secs(45))
         .build()
@@ -594,7 +595,10 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,%GameFilterTCP% --wf
 "#;
         fs::write(dir.join("general.bat"), bat).unwrap();
         let cmd = service_command(dir, "general.bat").unwrap();
-        assert!(cmd.starts_with(&format!("\"{}\"", dir.join("bin").join("winws2.exe").display())));
+        assert!(cmd.starts_with(&format!(
+            "\"{}\"",
+            dir.join("bin").join("winws2.exe").display()
+        )));
         assert!(cmd.contains("--chdir"));
         assert!(cmd.contains("--wf-tcp-out=80,12 --wf-udp-out=443,12"));
         assert!(cmd.contains("--lua-init=@\"..\\lua\\blobs.lua\""));
@@ -619,7 +623,11 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,%GameFilterTCP% --wf
         .unwrap();
         let ranged = service_command(dir, "general.bat").unwrap();
         assert!(ranged.contains("--wf-tcp-out=80,1000-2000 --wf-udp-out=443,3000-4000"));
-        fs::write(dir.join("general (broken).bat"), "@echo off\nstart \"x\" winws.exe\n").unwrap();
+        fs::write(
+            dir.join("general (broken).bat"),
+            "@echo off\nstart \"x\" winws.exe\n",
+        )
+        .unwrap();
         fs::write(dir.join("bin/winws.exe"), b"").unwrap();
         assert!(service_command(dir, "general (broken).bat").is_err());
         assert!(service_command(dir, "../general.bat").is_err());
@@ -656,8 +664,7 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,%GameFilterTCP% --wf
         let files = win::strategies(&dir.display().to_string());
         assert!(!files.is_empty());
         for file in files {
-            let command = service_command(&dir, &file)
-                .unwrap_or_else(|e| panic!("{file}: {e}"));
+            let command = service_command(&dir, &file).unwrap_or_else(|e| panic!("{file}: {e}"));
             assert!(command.contains("winws2.exe"), "{file}");
             assert!(command.contains("--chdir"), "{file}");
             assert!(!command.contains('%'), "{file}: {command}");

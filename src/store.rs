@@ -64,9 +64,7 @@ fn flag_result(label: &str, start: usize, end: usize, code: &str) -> Option<(Str
         .collect::<Vec<_>>()
         .join(" ");
     cleaned = cleaned
-        .trim_matches(|c: char| {
-            c.is_whitespace() || "|,;:-–—•".contains(c)
-        })
+        .trim_matches(|c: char| c.is_whitespace() || "|,;:-–—•".contains(c))
         .to_string();
     if cleaned.is_empty() {
         cleaned = label.trim().to_string();
@@ -79,11 +77,9 @@ pub fn country_flag(label: &str) -> Option<(String, String)> {
         let a = chars[i].1 as u32;
         let b = chars[i + 1].1 as u32;
         if (0x1F1E6..=0x1F1FF).contains(&a) && (0x1F1E6..=0x1F1FF).contains(&b) {
-            let code = String::from_utf8(vec![
-                b'A' + (a - 0x1F1E6) as u8,
-                b'A' + (b - 0x1F1E6) as u8,
-            ])
-            .ok()?;
+            let code =
+                String::from_utf8(vec![b'A' + (a - 0x1F1E6) as u8, b'A' + (b - 0x1F1E6) as u8])
+                    .ok()?;
             if supported_country(&code) {
                 return flag_result(
                     label,
@@ -111,9 +107,7 @@ pub fn country_flag(label: &str) -> Option<(String, String)> {
             }
         }
     }
-    let delimiter = |c: char| {
-        c.is_whitespace() || "|,;:-–—•[]()/".contains(c)
-    };
+    let delimiter = |c: char| c.is_whitespace() || "|,;:-–—•[]()/".contains(c);
     let mut i = 0;
     while i < label.len() {
         let ch = label[i..].chars().next().unwrap();
@@ -130,11 +124,19 @@ pub fn country_flag(label: &str) -> Option<(String, String)> {
         let mut b = word.len();
         while a < b {
             let c = word[a..].chars().next().unwrap();
-            if delimiter(c) { a += c.len_utf8() } else { break }
+            if delimiter(c) {
+                a += c.len_utf8()
+            } else {
+                break;
+            }
         }
         while b > a {
             let c = word[a..b].chars().next_back().unwrap();
-            if delimiter(c) { b -= c.len_utf8() } else { break }
+            if delimiter(c) {
+                b -= c.len_utf8()
+            } else {
+                break;
+            }
         }
         let token = &word[a..b];
         if token.len() == 2
@@ -271,16 +273,34 @@ fn subscription() {
 }
 #[test]
 fn flags() {
-    assert_eq!(country_flag("🇳🇱 gore-ws"), Some(("NL".into(), "gore-ws".into())));
-    assert_eq!(country_flag("NL gore-reality"), Some(("NL".into(), "gore-reality".into())));
-    assert_eq!(country_flag("[DE] Berlin"), Some(("DE".into(), "Berlin".into())));
-    assert_eq!(country_flag("gore-ws (fr)"), Some(("FR".into(), "gore-ws".into())));
-    assert_eq!(country_flag("gore-ws | NL"), Some(("NL".into(), "gore-ws".into())));
+    assert_eq!(
+        country_flag("🇳🇱 gore-ws"),
+        Some(("NL".into(), "gore-ws".into()))
+    );
+    assert_eq!(
+        country_flag("NL gore-reality"),
+        Some(("NL".into(), "gore-reality".into()))
+    );
+    assert_eq!(
+        country_flag("[DE] Berlin"),
+        Some(("DE".into(), "Berlin".into()))
+    );
+    assert_eq!(
+        country_flag("gore-ws (fr)"),
+        Some(("FR".into(), "gore-ws".into()))
+    );
+    assert_eq!(
+        country_flag("gore-ws | NL"),
+        Some(("NL".into(), "gore-ws".into()))
+    );
     assert_eq!(country_flag("gore-ws"), None);
     assert_eq!(country_flag("Fast WS node"), None);
     assert_eq!(country_flag("ZZ node"), None);
     for code in COUNTRY_CODES.split_whitespace() {
-        assert!(std::path::Path::new(&format!("ui/flags/{code}.svg")).is_file(), "{code}");
+        assert!(
+            std::path::Path::new(&format!("ui/flags/{code}.svg")).is_file(),
+            "{code}"
+        );
     }
 }
 #[test]
@@ -302,10 +322,15 @@ fn view_flags() {
 #[test]
 fn subscription_groups() {
     let mut d = Db::default();
-    d.merge("https://a.example/sub".into(), "trojan://pass@a#A\ntrojan://pass@b#B")
+    d.merge(
+        "https://a.example/sub".into(),
+        "trojan://pass@a#A\ntrojan://pass@b#B",
+    )
+    .unwrap();
+    d.merge(String::new(), "trojan://pass@manual#Manual")
         .unwrap();
-    d.merge(String::new(), "trojan://pass@manual#Manual").unwrap();
-    d.merge("https://b.example/sub".into(), "trojan://pass@c#C").unwrap();
+    d.merge("https://b.example/sub".into(), "trojan://pass@c#C")
+        .unwrap();
     let v = d.view();
     let rows = v["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 4);

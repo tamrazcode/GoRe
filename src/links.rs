@@ -18,7 +18,57 @@ fn un(s: &str) -> String {
         .decode_utf8_lossy()
         .into_owned()
 }
+fn vmess(input: &str) -> Option<(String, Value)> {
+    let v: Value = serde_json::from_str(&decode(input)?).ok()?;
+    let field = |key: &str| v[key].as_str().unwrap_or("");
+    let number = |key: &str| v[key].as_u64().or_else(|| field(key).parse().ok());
+    let host = field("add");
+    let port = u16::try_from(number("port")?)
+        .ok()
+        .filter(|port| *port > 0)?;
+    let id = field("id");
+    if host.is_empty() || id.is_empty() {
+        return None;
+    }
+    let security = field("scy");
+    let mut profile = json!({"tag":"vpn","type":"vmess","server":host,"server_port":port,"uuid":id,
+        "security":if security.is_empty(){"auto"}else{security},"alter_id":number("aid").unwrap_or(0)});
+    match field("net") {
+        "" | "tcp" if matches!(field("type"), "" | "none") => {}
+        "ws" => {
+            profile["transport"] = json!({"type":"ws","path":field("path")});
+            if !field("host").is_empty() {
+                profile["transport"]["headers"] = json!({"Host":field("host")});
+            }
+        }
+        "grpc" => profile["transport"] = json!({"type":"grpc","service_name":field("path")}),
+        _ => return None,
+    }
+    match field("tls") {
+        "" | "none" => {}
+        "tls" => {
+            profile["tls"] = json!({"enabled":true});
+            if !field("sni").is_empty() {
+                profile["tls"]["server_name"] = json!(field("sni"));
+            }
+        }
+        _ => return None,
+    }
+    Some((
+        if field("ps").is_empty() {
+            host
+        } else {
+            field("ps")
+        }
+        .to_owned(),
+        profile,
+    ))
+}
+
 pub fn parse(input: &str) -> Option<(String, Value)> {
+    if let Some(encoded) = input.trim().strip_prefix("vmess://") {
+        return vmess(encoded);
+    }
     let mut raw = input.trim().to_owned();
     if let Some(ss) = raw.strip_prefix("ss://") {
         let (body, tag) = ss.split_once('#').unwrap_or((ss, ""));
@@ -50,6 +100,21 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
         "vless" => {
             o["uuid"] = json!(id);
             "vless"
+        }
+        "tuic" => {
+            let password = un(u.password()?);
+            if password.is_empty() {
+                return None;
+            }
+            o["uuid"] = json!(id);
+            o["password"] = json!(password);
+            for key in ["congestion_control", "udp_relay_mode"] {
+                let value = q(key);
+                if !value.is_empty() {
+                    o[key] = json!(value);
+                }
+            }
+            "tuic"
         }
         "trojan" => {
             o["password"] = json!(id);
@@ -92,15 +157,26 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
         "xhttp" | "splithttp" if kind == "vless" => {
             let path = {
                 let p = q("path");
-                if p.is_empty() { "/".to_string() } else { p }
+                if p.is_empty() {
+                    "/".to_string()
+                } else {
+                    p
+                }
             };
             let mode = {
                 let m = q("mode");
-                if m.is_empty() { "auto".to_string() } else { m }
+                if m.is_empty() {
+                    "auto".to_string()
+                } else {
+                    m
+                }
             };
             if path.len() > 2048
                 || path.chars().any(char::is_control)
-                || !matches!(mode.as_str(), "auto" | "packet-up" | "stream-up" | "stream-one")
+                || !matches!(
+                    mode.as_str(),
+                    "auto" | "packet-up" | "stream-up" | "stream-one"
+                )
             {
                 return None;
             }
@@ -131,7 +207,9 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
         }
         _ => return None,
     }
-    if kind == "vless" && !matches!(transport.as_str(), "xhttp" | "splithttp") && !q("flow").is_empty()
+    if kind == "vless"
+        && !matches!(transport.as_str(), "xhttp" | "splithttp")
+        && !q("flow").is_empty()
     {
         o["flow"] = json!(q("flow"))
     }
@@ -140,7 +218,7 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
         return None;
     }
     if matches!(sec.as_str(), "tls" | "reality")
-        || kind == "hysteria2"
+        || matches!(kind, "hysteria2" | "tuic")
         || kind == "trojan" && sec != "none"
     {
         let mut t = json!({"enabled":true});
@@ -327,11 +405,15 @@ fn xhttp_links() {
     assert_eq!(o["transport"]["mode"], "auto");
     assert_eq!(o["transport"]["extra"]["xPaddingBytes"], "100-1000");
     assert_eq!(o["tls"]["reality"]["short_id"], "deadbeef");
-    let (_, alias) = parse("vless://11111111-1111-4111-8111-111111111111@example.org:443?type=splithttp&path=%2Fx#A").unwrap();
+    let (_, alias) = parse(
+        "vless://11111111-1111-4111-8111-111111111111@example.org:443?type=splithttp&path=%2Fx#A",
+    )
+    .unwrap();
     assert_eq!(alias["transport"]["type"], "xhttp");
     assert_eq!(alias["transport"]["mode"], "auto");
     assert_eq!(alias["transport"]["path"], "/x");
-    let (_, defaults) = parse("vless://11111111-1111-4111-8111-111111111111@example.org:443?type=xhttp#A").unwrap();
+    let (_, defaults) =
+        parse("vless://11111111-1111-4111-8111-111111111111@example.org:443?type=xhttp#A").unwrap();
     assert_eq!(defaults["transport"]["path"], "/");
     assert_eq!(defaults["transport"]["mode"], "auto");
     assert!(parse("vless://x@y?type=xhttp&extra=notjson").is_none());
@@ -345,7 +427,10 @@ fn xhttp_links() {
     let s = &c["outbounds"][0]["streamSettings"];
     assert_eq!(s["network"], "xhttp");
     assert_eq!(s["security"], "reality");
-    assert_eq!(s["realitySettings"]["publicKey"], "eGjsq-1bTItSi448hnpbXv6_8OamCZWoemCtrZMB3KU");
+    assert_eq!(
+        s["realitySettings"]["publicKey"],
+        "eGjsq-1bTItSi448hnpbXv6_8OamCZWoemCtrZMB3KU"
+    );
     assert_eq!(s["xhttpSettings"]["path"], "/xh");
     assert_eq!(s["xhttpSettings"]["host"], "cdn.example.org");
     assert_eq!(s["xhttpSettings"]["extra"]["xPaddingBytes"], "100-1000");
@@ -422,7 +507,10 @@ fn validate_generated_configs_with_bundled_core() {
         os::windows::process::CommandExt,
         process::{Command, Stdio},
     };
+    let vmess = format!("vmess://{}", STANDARD.encode(r#"{"add":"example.org","port":"443","id":"11111111-1111-4111-8111-111111111111","net":"ws","type":"none","path":"/vm","tls":"tls"}"#));
     for sample in [
+        vmess.as_str(),
+        "tuic://11111111-1111-4111-8111-111111111111:secret@example.org:443?sni=example.org&congestion_control=bbr&udp_relay_mode=native",
         "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls&type=ws&path=%2Fa",
         "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=reality&pbk=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA&sid=deadbeef&sni=example.org&flow=xtls-rprx-vision",
         "ss://YWVzLTEyOC1nY206cGFzcw@example.org:80",

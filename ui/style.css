@@ -105,3 +105,17 @@ nav button.active:hover{background:#303c20}
 #maximize path,#maximize.restored rect{display:none}
 #maximize.restored path{display:block}
 #titlebar.inactive #dragbar{opacity:.82}
+
+#zap .zapGroup{margin:28px 0 11px;color:#c5cdc0;font-size:15px}
+#zap article{padding:19px 22px;margin-bottom:16px}
+#zap .controls{gap:9px}
+#zap .settingBlock{padding:19px 0}
+#zap .settingHead{margin-bottom:8px}
+#zap .settingBlock p{margin-bottom:12px}
+#zap .settingRow{margin:10px 0}
+#zapListEditor{margin-top:14px}
+#zapListText{width:100%;height:160px;resize:vertical;white-space:pre-wrap;margin:0 0 10px}
+#zapListStatus:empty{display:none}
+#probe{margin-left:auto;font-size:13px;padding:7px 10px}
+
+#zap details summary{cursor:pointer;font-size:15px;font-weight:650}#zap details[open] summary{margin-bottom:16px}#zap details summary:focus-visible{outline:2px solid var(--sky);outline-offset:4px}

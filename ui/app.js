@@ -15,6 +15,7 @@ function page(n){
  $('warp').hidden=n!==3;$('routes').hidden=n!==4;
  if(n===2&&db)checkFlow("check");
  document.querySelectorAll('nav button').forEach((el,k)=>el.classList.toggle('active',n===k));
+ $('probe').hidden=n!==1||!db?.rows.length;
  $('home').hidden=n>1;$('hero').hidden=n!==0;$('servers').hidden=n!==1;$('zap').hidden=n!==2;$('settings').hidden=n!==5;
 }
 document.querySelectorAll('nav button').forEach((el,k)=>el.onclick=()=>page(k));
@@ -23,6 +24,7 @@ function el(tag,txt,cls){const node=document.createElement(tag);node.textContent
 function render(){
  trayDirty=true;
  renderExtra();
+ $('probe').hidden=$('servers').hidden||!db.rows.length;
  const list=$('rows');list.replaceChildren();
  $('reload').hidden=!db.rows.some(x=>x.sub);
  $('count').textContent='Мои серверы'+(db.rows.length?'  ·  '+db.rows.length:'');
@@ -168,3 +170,25 @@ async function checkFlow(mode){
 $('flowCheck').onclick=()=>checkFlow('check');
 $('flowInstall').onclick=()=>db.flowExists?ask('Обновить Flowseal?','После проверки архива GoRe остановит свою стратегию и работающую службу zapret, в том числе внешнюю. После обновления запустите стратегию вручную.',()=>checkFlow('install')):checkFlow('first');
 initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidden)checkFlow('check');check();boot();setInterval(async()=>{if(busy)return;try{const s=await call('status');if(live.vpn&&!s.vpn)note('Соединение остановлено');live=s;paint()}catch(e){note(e)}},2000)}).catch(note);
+
+$('probe').onclick=async()=>{
+ const button=$('probe');button.disabled=true;
+ try{const result=await call('probe_server',{index:db.selected});note('TCP до сервера: '+result+' мс. Это время установки соединения, без проверки VPN.')}
+ catch(error){note(error)}finally{button.disabled=false}
+};
+let loadedZapList=null;
+$('zapListKind').onchange=()=>{
+ loadedZapList=null;$('zapListEditor').hidden=true;$('zapListText').value='';$('zapListStatus').textContent='';
+};
+$('zapListRead').onclick=async()=>{
+ const kind=$('zapListKind').value;
+ try{const result=await call('zap',{action:'listRead',payload:{kind}});if(kind!==$('zapListKind').value)return;
+ loadedZapList=kind;$('zapListText').value=result.text;$('zapListEditor').hidden=false;$('zapListStatus').textContent='';$('zapListText').focus()}
+ catch(error){$('zapListStatus').textContent=String(error)}
+};
+$('zapListSave').onclick=async()=>{
+ if(!loadedZapList)return;
+ const button=$('zapListSave');button.disabled=true;
+ try{const result=await call('zap',{action:'listSave',payload:{kind:loadedZapList,text:$('zapListText').value}});$('zapListText').value=result.text;$('zapListStatus').textContent=result.message}
+ catch(error){$('zapListStatus').textContent=String(error)}finally{button.disabled=false}
+};
