@@ -2,6 +2,8 @@ name: Publish GoRe
 on:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['release/publish.txt']
 permissions:
   contents: write
 jobs:
@@ -17,6 +19,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then TAG=$(cat release/publish.txt); fi
           version=$(jq -er .version release/latest.json)
           [[ "$TAG" == "v$version" ]]
           file="GoRe_${version}_x64-setup.exe"
@@ -24,4 +27,7 @@ jobs:
           test -s "release/$file.sig"
           [[ "$(cat "release/$file.sig")" == "$(jq -r .signature release/latest.json)" ]]
           jq --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" '.url=$url' release/latest.json > latest.json
+          git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+          git diff --exit-code "$TAG" HEAD -- release/latest.json "release/$file" "release/$file.sig"
           gh release create "$TAG" --verify-tag --title "GoRe $version" --notes "Windows x64. Для установки скачайте $file. Файлы .sig и latest.json предназначены для обновлений. Инструкции и ограничения описаны в README." "release/$file" "release/$file.sig" latest.json
+
