@@ -1,0 +1,20 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>GoRe</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script><script defer src="signal.js"></script></head><body>
+<aside><header><img src="logo.svg" width="39">GoRe</header>
+<nav><button data-page="0"><b aria-hidden="true">[~]</b>Главная</button><button data-page="1"><b aria-hidden="true">[=]</b>Серверы</button><button data-page="2"><b aria-hidden="true">[/]</b>Zapret</button><button data-page="3"><b aria-hidden="true">[*]</b>Настройки</button></nav>
+<footer><button id="zbadge"></button><button id="ver">GoRe &nbsp; v0.2.0</button></footer></aside>
+<main><section id="home">
+<div id="hero"><div id="modes"><button id="tun">TUN</button><button id="proxy">Локальный прокси</button></div>
+<div id="signal"><canvas aria-hidden="true"></canvas><button id="power" aria-label="Подключить"><svg viewBox="0 0 52 52"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg></button></div>
+<h2 id="state">Нет подключения</h2><p id="desc"></p></div>
+<h1 id="servers" hidden>Серверы</h1>
+<form><textarea id="input" rows="1" maxlength="65536" placeholder="Ссылка VPN или адрес подписки" aria-label="Ссылки VPN и подписки" spellcheck="false"></textarea><button type="button" id="paste">[V] Вставить</button><button class="primary" id="add">[+] Добавить</button></form>
+<div class="line"><h3 id="count">Мои серверы</h3><button id="reload">[R]  Обновить подписки</button></div>
+<div id="rows"></div></section>
+<section id="zap" hidden><h1>Zapret</h1><article><h2 id="zs"></h2><p>Системная служба работает независимо от GoRe. После остановки её нужно запустить вручную.</p><button id="service"></button></article>
+<article><h2>Стратегия Flowseal</h2><p id="folder"></p><div class="line"><select id="strategy" aria-label="Стратегия"></select><button id="browse">Выбрать папку</button></div><p id="hint"></p><button class="primary" id="startZ"></button></article></section>
+<section id="settings" hidden><h1>Настройки</h1><article><h2>Обновления GoRe</h2><p id="updates">Установлена версия 0.2.0</p><label><input id="auto" type="checkbox"> Проверять GitHub при запуске</label><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
+<article><h2>Свой профиль JSON</h2><p id="profile"></p><div class="line"><button id="engine"></button><button id="json">Выбрать JSON</button><button id="custom" class="primary"></button></div></article>
+<article><h2>Режим работы</h2><p id="rights"></p><p>Локальный прокси слушает 127.0.0.1:20808. Укажите адрес в нужной программе. TUN меняет маршруты Windows.</p></article></section>
+<div id="notice" role="status" hidden></div></main>
+<dialog><h2 id="question"></h2><p id="detail"></p><div class="line"><button id="cancel">Отмена</button><button class="primary" id="accept">Продолжить</button></div></dialog>
+</body></html>
