@@ -1,6 +1,6 @@
 {
   "productName": "GoRe",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "identifier": "dev.tamrazcode.gore",
   "build": {
     "frontendDist": "ui"
@@ -15,7 +15,7 @@
         "minWidth": 830,
         "minHeight": 665,
         "visible": false, "center": true,
-        "backgroundColor": "#0e100f"
+        "backgroundColor": "#15100e"
       }
     ],
     "security": {

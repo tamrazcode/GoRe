@@ -43,7 +43,7 @@ function renderExtra(){
   const row=el('div','','ruleRow'),detail=el('span',value),del=el('button','Удалить','small');
   detail.prepend(el('small',labels[kind]));del.onclick=()=>act('ruleRemove','',i);row.append(detail,del);$('rules').append(row)
  });
- $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun);
+ $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!p.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!p.warp_system_proxy);
  $('export').hidden=$('forget').hidden=!db.hasWarp;$('generate').textContent=db.hasWarp?'Создать заново':'Создать профиль';
 }
 function initializeZapExtras(){
@@ -69,8 +69,8 @@ function paintWarp(){
  $('warpPower').disabled=!db.hasWarp||!!live.vpn&&!live.warp;
  $('warpPower').textContent=live.warp?'Отключить':'Подключить';
  $('warpState').textContent=live.warp?'Подключено':db.hasWarp?'Профиль готов':'Не подключено';
- $('warpDesc').textContent=live.vpn&&!live.warp?'Сначала отключите текущий VPN.':db.warpTun?'Туннель для Windows с правилами из раздела «Маршруты».':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808';
- for(const id of ['generate','import','export','forget','warpTun','warpProxy'])$(id).disabled=!!live.vpn||!!window.generating;
+ $('warpDesc').textContent=live.vpn&&!live.warp?'Сначала отключите текущий VPN.':db.warpTun?'Туннель для Windows с правилами из раздела «Маршруты».':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808';
+ for(const id of ['generate','import','export','forget','warpTun','warpProxy','warpSysProxy'])$(id).disabled=!!live.vpn||!!window.generating;
 }
 function wantTun(warp){
  if(live.vpn)return note('Сначала отключите VPN');
@@ -97,7 +97,7 @@ function initializeExtras(){
  $('resetSwitch').onclick=()=>ask('Сбросить Kill Switch?','Будут удалены только собственные правила блокировки GoRe. Правила других приложений останутся без изменений.',()=>act('resetSwitch'));
  $('logs').onclick=()=>act('logs');
  $('terms').onclick=()=>act('terms');
- $('warpTun').onclick=()=>wantTun(true);$('warpProxy').onclick=()=>act('warpMode','proxy');
+ $('warpTun').onclick=()=>wantTun(true);$('warpProxy').onclick=()=>act('warpMode','proxy');$('warpSysProxy').onclick=()=>act('warpMode','system');
  $('warpPower').onclick=()=>{
  if(live.warp)return act('off');
  if(db.warpTun&&!db.admin)return wantTun(true);

@@ -4,6 +4,8 @@ mod diag;
 mod flow;
 mod links;
 mod recovery;
+mod qr;
+mod system_proxy;
 mod routes;
 mod startup;
 mod store;
@@ -20,6 +22,7 @@ use tauri_plugin_updater::UpdaterExt;
 type Res<T> = Result<T, String>;
 #[derive(Default)]
 struct Session {
+    proxy: Option<system_proxy::Guard>,
     vpn: Option<win::Job>,
     custom: bool,
     warp: bool,
@@ -58,6 +61,7 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
     let mut a = s.lock().unwrap();
     if a.vpn.as_ref().is_some_and(|j| !j.active()) {
         diag::log("vpn", "unexpected exit");
+        a.proxy = None;
         a.vpn = None
     }
     let sc = win::service("").unwrap_or(0);
@@ -198,6 +202,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         return Err("Дождитесь проверки Flowseal".into());
     }
     if op == "off" {
+        run.proxy = None;
         run.vpn = None;
         return Ok("Отключено".into());
     }
@@ -279,7 +284,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
                 d.prefs.add("process_path", &p)?
             }
         }
-        "tun" => d.tun = arg == "yes",
+        "tun" => {d.tun = arg == "yes";d.prefs.system_proxy=arg=="system";},
         "custom" => {
             if let Some(p) = picked {
                 d.custom = p
@@ -300,7 +305,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             d.warp = generated.ok_or("Подтвердите условия Cloudflare")?;
             msg = "Профиль WARP создан".into()
         }
-        "warpMode" => d.warp_tun = arg == "tun",
+        "warpMode" => {d.warp_tun = arg == "tun";d.prefs.warp_system_proxy=arg=="system";},
         "warpImport" => {
             if let Some(p) = picked {
                 d.warp = warp::read(std::path::Path::new(&p))?;
@@ -317,7 +322,10 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         "on" | "json" | "warpOn" => {
             run.warp = op == "warpOn";
             run.custom = op == "json";
-            run.vpn = Some(win::Job::vpn(&d, run.custom, run.warp)?);
+            let job = win::Job::vpn(&d, run.custom, run.warp)?;
+            let proxy = !run.custom && if run.warp {!d.warp_tun && d.prefs.warp_system_proxy} else {!d.tun && d.prefs.system_proxy};
+            if proxy {run.proxy=Some(system_proxy::Guard::start()?);}
+            run.vpn=Some(job);
             return Ok("Подключено. Доступность сервера не проверена.".into());
         }
         "zon" => {
@@ -480,6 +488,11 @@ async fn probe_server(index: usize) -> Res<u64> {
     result
 }
 fn main() {
+    if std::env::args().nth(1).as_deref()==Some("--proxy-watch"){
+        if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|system_proxy::watchdog(pid).is_err()){diag::log("systemProxy","watchdog error");std::process::exit(1);}
+        return;
+    }
+    system_proxy::recover_previous();
     if !startup::boot() {
         return;
     }
@@ -505,6 +518,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
+            qr::import_qr,
             probe_server,
             read,
             status,
@@ -521,8 +535,9 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("GoRe")
-        .run(|_, e| {
+        .run(|app, e| {
             if matches!(e, tauri::RunEvent::Exit) {
+                if let Some(state)=app.try_state::<Mutex<Session>>(){if let Ok(mut session)=state.lock(){session.proxy=None;}}
                 diag::log("app", "exit")
             }
         });

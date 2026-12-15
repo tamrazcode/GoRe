@@ -41,7 +41,20 @@ function render(){
  if(manual.length)groups.push({title:'Добавленные вручную',rows:manual});
  groups.forEach(g=>{
   const card=el('div','','groupCard');
-  card.append(el('div',g.title,'groupTitle'));
+  const heading=el('div','','groupHeading');
+  heading.append(el('span',g.title,'groupTitle'));
+  const targets=[];
+  if(g.rows[0][0].group!=null){
+   const check=el('button','','groupProbe');
+   check.title='Проверить TCP-задержку серверов подписки';
+   check.setAttribute('aria-label','Проверить задержку серверов подписки');
+   const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
+   icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
+   path.setAttribute('d','M3 19v-3m5 3v-6m5 6v-9m5 9V6');
+   icon.append(path);check.append(icon);heading.append(check);
+   check.onclick=()=>probeSubscription(card,check,targets);
+  }
+  card.append(heading);
   g.rows.forEach(([x,i])=>{
    const row=el('div','','row'+(db.selected===i?' sel':''));
    const b=el('button','','server'),label=el('span',x.label);
@@ -49,6 +62,7 @@ function render(){
    label.append(el('small',[x.kind.toUpperCase(),x.transport?.toUpperCase(),x.tls].filter(Boolean).join('  ·  ')));
    b.append(el('b',db.selected===i?'✓':x.kind.slice(0,2).toUpperCase()),label);
    b.onclick=()=>act('select','',i);b.title=x.name||x.label;row.append(b);
+   if(x.group!=null){const result=el('span','','groupProbeResult');result.setAttribute('aria-live','polite');row.append(result);targets.push({index:i,result});}
    if(x.sub){const sub=el('button','Подписка','small');sub.title='Удалить подписку';sub.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(sub)}
    const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);card.append(row);
   });
@@ -61,14 +75,14 @@ function render(){
  $('profile').textContent=db.custom||'Для полной конфигурации sing-box или Xray. Используйте только доверенные файлы.';
  $('engine').textContent=db.xray?'Xray · Сменить':'sing-box · Сменить';
  $('rights').textContent=db.admin?'GoRe запущен с правами администратора.':'Для TUN и управления Zapret закройте GoRe и запустите от имени администратора.';
- $('tun').classList.toggle('active',!!db.tun);$('proxy').classList.toggle('active',!db.tun);
+ $('tun').classList.toggle('active',!!db.tun);$('proxy').classList.toggle('active',!db.tun&&!db.prefs?.system_proxy);$('sysProxy').classList.toggle('active',!db.tun&&!!db.prefs?.system_proxy);
  paint()
 }
 function paint(){
  syncTray();
  paintWarp();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
  $('state').textContent=s.vpn?'Подключено':'Не подключено';
- $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':'HTTP / SOCKS5  ·  127.0.0.1:20808');
+ $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
  $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');$('power').title=s.vpn?'Отключить':'Подключить';
  $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
  $('conflict').hidden=!(service&&!s.zap);
@@ -118,7 +132,7 @@ $('paste').onclick=async e=>{
 document.querySelector('form').onsubmit=e=>{e.preventDefault();const raw=$('input').value.trim();if(!raw){$('input').focus();return note('Введите ссылку или адрес подписки')}act('add',raw)};
 $('input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('add').click()}};
 $('reload').onclick=()=>act('reload');
-$('tun').onclick=()=>wantTun(false);$('proxy').onclick=()=>act('tun','no');
+$('tun').onclick=()=>wantTun(false);$('proxy').onclick=()=>act('tun','no');$('sysProxy').onclick=()=>act('tun','system');
 $('power').onclick=()=>{if(live.vpn)return act('off');if(!db.rows.length){$('input').focus();return note('Вставьте ссылку, затем нажмите «Добавить»')}if(db.tun&&!db.admin)return wantTun(false);if(db.tun)ask('Включить TUN?','Изменятся маршруты и DNS Windows. Совместимость с Zapret пока не проверена.',()=>act('on'));else act('on')};
 $('strategy').onchange=()=>act('strategy',$('strategy').value);
 $('service').onclick=()=>ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));
@@ -192,3 +206,29 @@ $('zapListSave').onclick=async()=>{
  try{const result=await call('zap',{action:'listSave',payload:{kind:loadedZapList,text:$('zapListText').value}});$('zapListText').value=result.text;$('zapListStatus').textContent=result.message}
  catch(error){$('zapListStatus').textContent=String(error)}finally{button.disabled=false}
 };
+
+$('qrImport').onclick=async()=>{
+ const button=$('qrImport');button.disabled=true;
+ try{const text=await call('import_qr');if(text){$('input').value=text;$('input').focus();note('QR прочитан. Нажмите «Добавить» для импорта.');}}
+ catch(error){note(error)}finally{button.disabled=false}
+};
+
+async function probeSubscription(card,button,targets){
+ button.disabled=true;
+ let cursor=0;
+ for(const {result} of targets){result.textContent='…';result.title='Ожидает проверки'}
+ async function worker(){
+  while(card.isConnected && cursor<targets.length){
+   const {index,result}=targets[cursor++];
+   try{
+    const ms=await call('probe_server',{index});
+    result.textContent=ms+' мс';result.title='Время подключения по TCP';
+   }catch(error){
+    const reason=String(error);
+    result.textContent=reason.includes('UDP')?'UDP':'Нет ответа';result.title=reason;
+   }
+  }
+ }
+ try{await Promise.all(Array.from({length:Math.min(4,targets.length)},worker))}
+ finally{button.disabled=false}
+}
