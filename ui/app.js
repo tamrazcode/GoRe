@@ -52,17 +52,17 @@ function render(){
 function paint(){
  syncTray();
  paintWarp();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
- $('state').textContent=s.vpn?'Ядро запущено':selected?selectedName:'Нет подключения';
+ $('state').textContent=s.vpn?'Подключено':'Не подключено';
  $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':'HTTP / SOCKS5  ·  127.0.0.1:20808');
- $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');
+ $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');$('power').title=s.vpn?'Отключить':'Подключить';
  $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
- $('conflict').hidden=!service;
+ $('conflict').hidden=!(service&&!s.zap);
  $('zs').textContent='Работает внешняя служба zapret';
- $('service').disabled=flowBusy||!!s.zap;
+ $('service').disabled=flowBusy;
  $('startZ').textContent=s.zap?'Остановить':'Запустить';
  $('startZ').disabled=flowBusy||(!s.zap&&(s.service>1||s.external||!db.strategy));
  $('strategy').disabled=flowBusy||!!s.zap||!db.strategy;
- $('hint').textContent=s.zap?'Стратегия работает до закрытия GoRe.':s.external?'Завершите сторонний winws перед запуском.':!db.flowVersion?'Дождитесь установки Flowseal.':!db.admin?'Для запуска стратегии откройте GoRe от имени администратора.':'GoRe запустит выбранную стратегию из своей папки.';
+ $('hint').textContent=s.zap?'Стратегия работает через службу zapret.':s.external?'Завершите сторонний winws перед запуском.':!db.flowVersion?'Дождитесь установки Flowseal.':!db.admin?'Для запуска стратегии откройте GoRe от имени администратора.':'GoRe установит выбранную стратегию службой zapret и запустит её.';
  $('custom').textContent=s.vpn?'Отключить VPN':'Запустить JSON';$('custom').disabled=!s.vpn&&!db.custom;
 }
 async function refresh(){db=await call('read');live=await call('status');render()}
@@ -83,7 +83,7 @@ $('tun').onclick=()=>wantTun(false);$('proxy').onclick=()=>act('tun','no');
 $('power').onclick=()=>{if(live.vpn)return act('off');if(!db.rows.length){$('input').focus();return note('Вставьте ссылку, затем нажмите «Добавить»')}if(db.tun&&!db.admin)return wantTun(false);if(db.tun)ask('Включить TUN?','Изменятся маршруты и DNS Windows. Совместимость с Zapret пока не проверена.',()=>act('on'));else act('on')};
 $('strategy').onchange=()=>act('strategy',$('strategy').value);
 $('service').onclick=()=>ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));
-$('startZ').onclick=()=>live.zap?act('zoff'):ask('Выполнить BAT от администратора?',db.folder+' / '+db.strategy,()=>act('zon',db.strategy));
+$('startZ').onclick=()=>live.zap?act('zoff'):ask('Запустить стратегию Zapret?','GoRe пересоздаст службу zapret с выбранной стратегией: '+db.strategy+', запустит её и остановит по кнопке «Остановить».',()=>act('zon',db.strategy));
 $('engine').onclick=()=>act(db.xray?'sing':'xray');$('json').onclick=()=>act('custom');
 $('custom').onclick=()=>live.vpn?act('off'):ask('Запустить доверенный профиль?',(db.xray||'sing-box')+' · '+db.custom,()=>act('json'));
 function showUpdate(version){
@@ -130,4 +130,4 @@ async function checkFlow(mode){
 }
 $('flowCheck').onclick=()=>checkFlow('check');
 $('flowInstall').onclick=()=>db.flowExists?ask('Обновить Flowseal?','После проверки архива GoRe остановит свою стратегию и работающую службу zapret, в том числе внешнюю. После обновления запустите стратегию вручную.',()=>checkFlow('install')):checkFlow('first');
-initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidden)checkFlow('check');check();boot();setInterval(async()=>{if(busy)return;try{const s=await call('status');if(live.vpn&&!s.vpn)note('Ядро завершило работу');live=s;paint()}catch(e){note(e)}},2000)}).catch(note);
+initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidden)checkFlow('check');check();boot();setInterval(async()=>{if(busy)return;try{const s=await call('status');if(live.vpn&&!s.vpn)note('Соединение остановлено');live=s;paint()}catch(e){note(e)}},2000)}).catch(note);

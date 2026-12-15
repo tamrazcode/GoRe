@@ -1,4 +1,4 @@
-use crate::{win, Res, Session};
+use crate::{win, Res};
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Version(semver::Version, String);
 impl Version {
@@ -30,13 +30,9 @@ use std::{
     fs,
     io::{Cursor, Read},
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Mutex,
-    },
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
-use tauri::Manager;
 const API: &str = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
 const DOWNLOAD: &str = "https://github.com/Flowseal/zapret-discord-youtube/releases/download/";
 const MARK: &str = ".gore-version";
@@ -74,6 +70,193 @@ fn local(p: &Path) -> Option<Version> {
 }
 pub fn installed() -> Option<String> {
     local(&path()).map(|v| v.to_string())
+}
+fn valid_port_range(raw: &str) -> bool {
+    if raw.is_empty() || raw.len() > 256 {
+        return false;
+    }
+    raw.split(',').all(|part| {
+        let mut it = part.split('-');
+        let first = it.next().unwrap_or("");
+        let second = it.next();
+        if it.next().is_some() {
+            return false;
+        }
+        let Ok(start) = first.parse::<u32>() else {
+            return false;
+        };
+        if start == 0 || start > 65535 {
+            return false;
+        }
+        match second {
+            None => true,
+            Some(end) => end
+                .parse::<u32>()
+                .map(|end| end >= start && end <= 65535)
+                .unwrap_or(false),
+        }
+    })
+}
+fn game_filter(dir: &Path) -> (String, String) {
+    let none = || "12".to_string();
+    let Ok(text) = fs::read_to_string(dir.join("utils").join("game_filter.enabled")) else {
+        return (none(), none());
+    };
+    let mut mode = String::new();
+    let mut tcp_range = "1024-65535".to_string();
+    let mut udp_range = "1024-65535".to_string();
+    let mut tcp_candidate = String::new();
+    let mut udp_candidate = String::new();
+    for line in text.lines() {
+        let Some((key, value)) = line.trim().split_once('=') else {
+            continue;
+        };
+        let (key, value) = (key.trim(), value.trim());
+        if key.eq_ignore_ascii_case("mode") {
+            mode = value.to_string();
+        } else if key.eq_ignore_ascii_case("all") {
+            mode = "all".into();
+        } else if key.eq_ignore_ascii_case("udp") {
+            if value.is_empty() {
+                mode = "udp".into();
+            } else {
+                udp_candidate = value.into();
+            }
+        } else if key.eq_ignore_ascii_case("tcp") {
+            if value.is_empty() {
+                mode = "tcp".into();
+            } else {
+                tcp_candidate = value.into();
+            }
+        }
+    }
+    if valid_port_range(&tcp_candidate) {
+        tcp_range = tcp_candidate;
+    }
+    if valid_port_range(&udp_candidate) {
+        udp_range = udp_candidate;
+    }
+    match mode.to_ascii_lowercase().as_str() {
+        "all" => (tcp_range.clone(), udp_range),
+        "tcp" => (tcp_range, none()),
+        "udp" => (none(), udp_range),
+        _ => (none(), none()),
+    }
+}
+fn youtube_ws(dir: &Path) -> (String, String) {
+    let mode = match fs::read_to_string(dir.join("utils").join("youtube_ws.enabled")) {
+        Ok(text) => {
+            let mut found = String::new();
+            for line in text.lines() {
+                let line = line.trim().trim_start_matches('\u{feff}').to_ascii_lowercase();
+                if let Some(value) = line.strip_prefix("mode=") {
+                    if !value.is_empty()
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                    {
+                        found = value.to_string();
+                    }
+                }
+            }
+            if found.is_empty() {
+                "disabled".into()
+            } else {
+                found
+            }
+        }
+        Err(_) => "ws-disorder".into(),
+    };
+    let actions = match mode.as_str() {
+        "ws-fake" => "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
+        "ws-disorder2" => "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
+        "ws-disorder" => "--lua-desync=multidisorder:pos=1,midsld-1:ip_id=zero",
+        _ => return (String::new(), String::new()),
+    };
+    let mut options = String::from(
+        "--wf-tcp-empty=1 --ipcache-hostname=1 --lua-init=@\"..\\lua\\wssize-compensate.lua\" --lua-init=@\"..\\lua\\wssize-retry.lua\"",
+    );
+    if mode == "ws-fake" {
+        options.push_str(" --blob=gz:0x00000000");
+    }
+    let profile = format!(
+        "--name=GooglevideoWS --filter-tcp=443 --hostlist-domains=googlevideo.com --payload=all --in-range=-s1 --lua-desync=wssize_first_retry --lua-desync=wssize_compensate --in-range=x --lua-desync=wssize:wsize=1:scale=1 --payload=tls_client_hello {actions} --new"
+    );
+    (options, profile)
+}
+pub fn service_command(dir: &Path, strategy: &str) -> Res<String> {
+    let name = Path::new(strategy)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .ok_or("Неверное имя стратегии")?;
+    if name != strategy || !win::strategies(&dir.display().to_string()).contains(&strategy.to_string()) {
+        return Err("Проверьте папку Flowseal".into());
+    }
+    let exe = dir.join("bin").join("winws2.exe");
+    if !exe.is_file() {
+        return Err("В папке Flowseal нет bin\\winws2.exe".into());
+    }
+    let text = fs::read(dir.join(strategy))
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .map_err(|_| "Не удалось прочитать стратегию Flowseal")?;
+    let mut parts = Vec::new();
+    let mut capture = false;
+    let mut finished = false;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let current: &str;
+        if !capture {
+            let lead = line.trim_start();
+            if !lead
+                .get(..6)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("start "))
+            {
+                continue;
+            }
+            let lower = lead.to_ascii_lowercase();
+            let Some(pos) = lower.find("winws2.exe") else {
+                continue;
+            };
+            let tail = &lead[pos + "winws2.exe".len()..];
+            current = tail.strip_prefix('"').unwrap_or(tail);
+            capture = true;
+        } else {
+            current = line;
+        }
+        let end = current.trim_end();
+        let (piece, more) = match end.strip_suffix('^') {
+            Some(rest) => (rest, true),
+            None => (end, false),
+        };
+        let piece = piece.trim();
+        if !piece.is_empty() {
+            parts.push(piece.to_string());
+        }
+        if !more {
+            finished = true;
+            break;
+        }
+    }
+    if !capture || !finished {
+        return Err("Не удалось разобрать стратегию Flowseal".into());
+    }
+    let (game_tcp, game_udp) = game_filter(dir);
+    let (youtube_options, youtube_profile) = youtube_ws(dir);
+    let args = parts
+        .join(" ")
+        .replace("%BIN%", ".\\")
+        .replace("%LISTS%", "..\\lists\\")
+        .replace("%LUA%", "..\\lua\\")
+        .replace("%GameFilterTCP%", &game_tcp)
+        .replace("%GameFilterUDP%", &game_udp)
+        .replace("%YoutubeWSOptions%", &youtube_options)
+        .replace("%YoutubeWSProfile%", &youtube_profile);
+    if args.contains('%') {
+        return Err("В стратегии остались неизвестные переменные".into());
+    }
+    Ok(format!("\"{}\" --chdir {}", exe.display(), args))
 }
 #[derive(Deserialize)]
 struct Release {
@@ -219,12 +402,10 @@ fn swap(dest: &Path, stage: &Path) -> Res<()> {
     }
     Ok(())
 }
-fn apply(app: &tauri::AppHandle, dest: &Path, stage: &Path, update: bool) -> Res<String> {
+fn apply(_app: &tauri::AppHandle, dest: &Path, stage: &Path, update: bool) -> Res<String> {
     if dest.exists() && (version(dest).is_none() || dest.is_symlink()) {
         return Err("Папка занята сторонней копией. Файлы сохранены.".into());
     }
-    let state = app.state::<Mutex<Session>>();
-    let mut run = state.lock().unwrap();
     let mut stopped = false;
     if update {
         let sc = win::service("")?;
@@ -232,9 +413,6 @@ fn apply(app: &tauri::AppHandle, dest: &Path, stage: &Path, update: bool) -> Res
             crate::diag::log("flowService", "stopping");
             win::stop_wait()?;
             crate::diag::log("flowService", "stopped");
-            stopped = true;
-        }
-        if run.zap.take().is_some() {
             stopped = true;
         }
         if stopped {
@@ -283,7 +461,7 @@ async fn flow_inner(app: tauri::AppHandle, mode: String) -> Res<Value> {
     let dest = path();
     let current = local(&dest);
     let client = reqwest::Client::builder()
-        .user_agent("GoRe/0.2.4")
+        .user_agent("GoRe/0.2.5")
         .https_only(true)
         .timeout(Duration::from_secs(45))
         .build()
@@ -346,6 +524,68 @@ mod tests {
         );
         assert!(swap(&dest, &temp.path().join("missing/absent")).is_err());
         assert!(valid(&dest));
+    }
+    #[test]
+    fn service_strategy() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        fs::create_dir_all(dir.join("bin")).unwrap();
+        fs::write(dir.join("bin/winws2.exe"), b"").unwrap();
+        let bat = r#"@echo off
+start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,%GameFilterTCP% --wf-udp-out=443,%GameFilterUDP% %YoutubeWSOptions% ^
+
+--lua-init=@"%LUA%blobs.lua" ^
+--hostlist="%LISTS%list.txt" --new ^
+%YoutubeWSProfile% ^
+--name=last
+"#;
+        fs::write(dir.join("general.bat"), bat).unwrap();
+        let cmd = service_command(dir, "general.bat").unwrap();
+        assert!(cmd.starts_with(&format!("\"{}\"", dir.join("bin").join("winws2.exe").display())));
+        assert!(cmd.contains("--chdir"));
+        assert!(cmd.contains("--wf-tcp-out=80,12 --wf-udp-out=443,12"));
+        assert!(cmd.contains("--lua-init=@\"..\\lua\\blobs.lua\""));
+        assert!(cmd.contains("--hostlist=\"..\\lists\\list.txt\""));
+        assert!(cmd.contains("GooglevideoWS"));
+        assert!(cmd.contains("--lua-init=@\"..\\lua\\wssize-compensate.lua\""));
+        assert!(cmd.ends_with("--new --name=last"));
+        assert!(!cmd.contains('%'));
+        fs::create_dir_all(dir.join("utils")).unwrap();
+        fs::write(dir.join("utils/youtube_ws.enabled"), "mode=disabled\n").unwrap();
+        let disabled = service_command(dir, "general.bat").unwrap();
+        assert!(!disabled.contains("GooglevideoWS"));
+        assert!(!disabled.contains("--wf-tcp-empty=1"));
+        fs::write(dir.join("utils/youtube_ws.enabled"), "mode=ws-fake\n").unwrap();
+        let fake = service_command(dir, "general.bat").unwrap();
+        assert!(fake.contains("--blob=gz:0x00000000"));
+        assert!(fake.contains("--lua-desync=fake:blob=gz:"));
+        fs::write(
+            dir.join("utils/game_filter.enabled"),
+            "mode=all\ntcp=1000-2000\nudp=3000-4000\n",
+        )
+        .unwrap();
+        let ranged = service_command(dir, "general.bat").unwrap();
+        assert!(ranged.contains("--wf-tcp-out=80,1000-2000 --wf-udp-out=443,3000-4000"));
+        fs::write(dir.join("general (broken).bat"), "@echo off\nstart \"x\" winws.exe\n").unwrap();
+        fs::write(dir.join("bin/winws.exe"), b"").unwrap();
+        assert!(service_command(dir, "general (broken).bat").is_err());
+        assert!(service_command(dir, "../general.bat").is_err());
+    }
+    #[test]
+    fn installed_strategies() {
+        let Some(dir) = std::env::var_os("GORE_TEST_ZAPRET_DIR") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        let files = win::strategies(&dir.display().to_string());
+        assert!(!files.is_empty());
+        for file in files {
+            let command = service_command(&dir, &file)
+                .unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert!(command.contains("winws2.exe"), "{file}");
+            assert!(command.contains("--chdir"), "{file}");
+            assert!(!command.contains('%'), "{file}: {command}");
+        }
     }
     #[test]
     fn versions() {

@@ -68,7 +68,7 @@ pub fn setup(app:&tauri::App)->tauri::Result<()>{
 pub fn tray_show(app:AppHandle){show(&app)}
 #[derive(serde::Deserialize)]
 pub struct View{
- vpn:bool,warp:bool,custom:bool,zap:bool,service:bool,external:bool,
+ vpn:bool,warp:bool,zap:bool,service:bool,external:bool,
  servers:Vec<String>,selected:usize,has_warp:bool,has_zap:bool
 }
 #[tauri::command]

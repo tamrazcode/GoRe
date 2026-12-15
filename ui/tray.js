@@ -3,7 +3,7 @@ let trayDirty=true,traySig='',trayBusy=false,trayQueued=false;
 function trayView(){
  const s=live||{},rows=db.rows||[];
  return {
-  vpn:!!s.vpn,warp:!!s.warp,custom:!!s.custom,zap:!!s.zap,
+  vpn:!!s.vpn,warp:!!s.warp,zap:!!s.zap,
   service:s.service===4,external:!!s.external,
   servers:rows.map(x=>x.name||x.label),selected:db.selected,
   has_warp:!!db.hasWarp,has_zap:!!db.flowVersion

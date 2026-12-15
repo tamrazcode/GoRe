@@ -19,7 +19,7 @@ function renderExtra(){
 function paintWarp(){
  $('warpPower').disabled=!db.hasWarp||!!live.vpn&&!live.warp;
  $('warpPower').textContent=live.warp?'Отключить':'Подключить';
- $('warpState').textContent=live.warp?'Ядро WARP запущено':db.hasWarp?'Профиль готов':'Нет профиля';
+ $('warpState').textContent=live.warp?'Подключено':db.hasWarp?'Профиль готов':'Не подключено';
  $('warpDesc').textContent=live.vpn&&!live.warp?'Сначала отключите текущий VPN.':db.warpTun?'Туннель для Windows с правилами из раздела «Маршруты».':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808';
  for(const id of ['generate','import','export','forget','warpTun','warpProxy'])$(id).disabled=!!live.vpn||!!window.generating;
 }

@@ -3,13 +3,18 @@ use std::{
     io::Write,
     mem::{size_of, zeroed},
     os::windows::{io::AsRawHandle, process::CommandExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     ptr::{null, null_mut},
 };
 use windows_sys::Win32::{
     Foundation::*,
-    System::{JobObjects::*, Services::*, Threading::*},
+    System::{
+        JobObjects::*,
+        Registry::{RegSetKeyValueW, HKEY_LOCAL_MACHINE, REG_SZ},
+        Services::*,
+        Threading::*,
+    },
     UI::Shell::IsUserAnAdmin,
 };
 fn wide(s: &str) -> Vec<u16> {
@@ -89,6 +94,175 @@ pub fn stop_wait() -> Res<()> {
     }
     Err("Служба zapret не остановилась. Обновление отменено.".into())
 }
+pub fn service_binary() -> Option<String> {
+    unsafe {
+        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return None;
+        }
+        let service = OpenServiceW(manager, wide("zapret").as_ptr(), SERVICE_QUERY_CONFIG);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return None;
+        }
+        let mut needed = 0u32;
+        QueryServiceConfigW(service, null_mut(), 0, &mut needed);
+        if needed == 0 {
+            CloseServiceHandle(service);
+            CloseServiceHandle(manager);
+            return None;
+        }
+        let size = (needed as usize + std::mem::size_of::<u64>() - 1) / std::mem::size_of::<u64>();
+        let mut buffer = vec![0u64; size];
+        let ok = QueryServiceConfigW(
+            service,
+            buffer.as_mut_ptr() as *mut QUERY_SERVICE_CONFIGW,
+            needed,
+            &mut needed,
+        );
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            return None;
+        }
+        let config = &*(buffer.as_ptr() as *const QUERY_SERVICE_CONFIGW);
+        if config.lpBinaryPathName.is_null() {
+            return None;
+        }
+        let mut len = 0usize;
+        while *config.lpBinaryPathName.add(len) != 0 {
+            len += 1;
+        }
+        Some(String::from_utf16_lossy(std::slice::from_raw_parts(
+            config.lpBinaryPathName,
+            len,
+        )))
+    }
+}
+fn service_is_ours(binary: &str, dir: &Path) -> bool {
+    let binary = binary.replace('/', "\\").to_ascii_lowercase();
+    let binary = binary.trim_start_matches('"');
+    let mut dir = dir.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    while dir.ends_with('\\') {
+        dir.pop();
+    }
+    binary.starts_with(&format!("{}\\bin\\winws2.exe", dir))
+}
+pub fn service_ours() -> bool {
+    service_binary().is_some_and(|binary| service_is_ours(&binary, &crate::flow::path()))
+}
+fn install_service(command: &str, strategy: &str) -> Res<()> {
+    unsafe {
+        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE);
+        if manager.is_null() {
+            return Err("Запустите GoRe от имени администратора".into());
+        }
+        let name = wide("zapret");
+        let display = wide("zapret");
+        let binary = wide(command);
+        let service =
+            OpenServiceW(manager, name.as_ptr(), SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS);
+        let ok = if service.is_null() {
+            let handle = CreateServiceW(
+                manager,
+                name.as_ptr(),
+                display.as_ptr(),
+                SERVICE_ALL_ACCESS,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                binary.as_ptr(),
+                null(),
+                null_mut(),
+                null(),
+                null(),
+                null(),
+            );
+            if handle.is_null() {
+                0
+            } else {
+                CloseServiceHandle(handle);
+                1
+            }
+        } else {
+            let result = ChangeServiceConfigW(
+                service,
+                SERVICE_WIN32_OWN_PROCESS,
+                SERVICE_AUTO_START,
+                SERVICE_ERROR_NORMAL,
+                binary.as_ptr(),
+                null(),
+                null_mut(),
+                null(),
+                null(),
+                null(),
+                display.as_ptr(),
+            );
+            CloseServiceHandle(service);
+            result
+        };
+        if ok == 0 {
+            CloseServiceHandle(manager);
+            return Err("Не удалось установить службу zapret".into());
+        }
+        let service = OpenServiceW(manager, name.as_ptr(), SERVICE_CHANGE_CONFIG);
+        if !service.is_null() {
+            let description = wide("Zapret DPI bypass software");
+            let info = SERVICE_DESCRIPTIONW {
+                lpDescription: description.as_ptr() as *mut u16,
+            };
+            ChangeServiceConfig2W(
+                service,
+                SERVICE_CONFIG_DESCRIPTION,
+                (&info as *const SERVICE_DESCRIPTIONW).cast(),
+            );
+            CloseServiceHandle(service);
+        }
+        CloseServiceHandle(manager);
+        let key = wide(r"System\CurrentControlSet\Services\zapret");
+        let value = wide("zapret-discord-youtube");
+        let name_value = wide(strategy.strip_suffix(".bat").unwrap_or(strategy));
+        RegSetKeyValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_SZ,
+            name_value.as_ptr().cast(),
+            (name_value.len() * 2) as u32,
+        );
+    }
+    Ok(())
+}
+fn start_service_wait() -> Res<()> {
+    service("start")?;
+    for _ in 0..60 {
+        let state = service("")?;
+        if state == 4 {
+            return Ok(());
+        }
+        if state == 1 {
+            return Err("Служба zapret не запустилась. Проверьте стратегию и права.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("Служба zapret не запустилась вовремя".into())
+}
+pub fn start_zap_service(d: &Db, strategy: &str) -> Res<()> {
+    if !admin() {
+        return Err("Перезапустите GoRe от имени администратора".into());
+    }
+    if service("")? > 1 || external() {
+        return Err("Сначала остановите действующий Zapret".into());
+    }
+    if !strategies(&d.folder).contains(&strategy.to_string())
+        || !PathBuf::from(&d.folder).join("service.bat").is_file()
+    {
+        return Err("Проверьте папку Flowseal".into());
+    }
+    let command = crate::flow::service_command(Path::new(&d.folder), strategy)?;
+    install_service(&command, strategy)?;
+    start_service_wait()
+}
 pub fn strategies(dir: &str) -> Vec<String> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
@@ -146,56 +320,6 @@ impl Job {
                 null_mut(),
             ) != 0
                 && j.ActiveProcesses > 0
-        }
-    }
-    pub fn zap(d: &Db) -> Res<Self> {
-        unsafe {
-            if !admin() {
-                return Err("Перезапустите GoRe от имени администратора".into());
-            }
-            if service("")? > 1 || external() {
-                return Err("Сначала остановите действующий Zapret".into());
-            }
-            if !strategies(&d.folder).contains(&d.strategy)
-                || !PathBuf::from(&d.folder).join("service.bat").is_file()
-            {
-                return Err("Проверьте папку Flowseal".into());
-            }
-            let job = Self::new()?;
-            let mut si: STARTUPINFOW = zeroed();
-            si.cb = size_of::<STARTUPINFOW>() as u32;
-            let mut pi = zeroed();
-            let exe = wide(&format!(
-                r"{}\System32\cmd.exe",
-                std::env::var("SystemRoot").unwrap()
-            ));
-            let mut cmd = wide(&format!("cmd.exe /d /s /c \"\"{}\"\"", d.strategy));
-            if CreateProcessW(
-                exe.as_ptr(),
-                cmd.as_mut_ptr(),
-                null(),
-                null(),
-                0,
-                CREATE_NO_WINDOW | CREATE_SUSPENDED,
-                null(),
-                wide(&d.folder).as_ptr(),
-                &si,
-                &mut pi,
-            ) == 0
-            {
-                return Err("Не удалось запустить стратегию".into());
-            }
-            let ok = AssignProcessToJobObject(job.0 as _, pi.hProcess) != 0
-                && ResumeThread(pi.hThread) != u32::MAX;
-            if !ok {
-                TerminateProcess(pi.hProcess, 1);
-            }
-            CloseHandle(pi.hProcess);
-            CloseHandle(pi.hThread);
-            if !ok {
-                return Err("Windows не разрешила запуск".into());
-            }
-            Ok(job)
         }
     }
     fn spawn(
@@ -334,6 +458,21 @@ fn free_port() -> Res<u16> {
         .local_addr()
         .map(|a| a.port())
         .map_err(|_| "Нет свободного локального порта".into())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn service_path_owner() {
+        assert!(service_is_ours(
+            "\"C:\\Users\\A\\AppData\\Local\\GoRe\\zapret\\bin\\winws2.exe\" --chdir",
+            Path::new(r"C:\Users\A\AppData\Local\GoRe\zapret")
+        ));
+        assert!(!service_is_ours(
+            "\"C:\\Users\\A\\Desktop\\LAST ZAPRET\\bin\\winws2.exe\" --chdir",
+            Path::new(r"C:\Users\A\AppData\Local\GoRe\zapret")
+        ));
+    }
 }
 pub fn external() -> bool {
     unsafe {

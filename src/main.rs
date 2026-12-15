@@ -18,7 +18,6 @@ type Res<T> = Result<T, String>;
 #[derive(Default)]
 struct Session {
     vpn: Option<win::Job>,
-    zap: Option<win::Job>,
     custom: bool,
     warp: bool,
 }
@@ -57,13 +56,10 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
         diag::log("vpn", "unexpected exit");
         a.vpn = None
     }
-    if a.zap.as_ref().is_some_and(|j| !j.active()) {
-        diag::log("zapret", "unexpected exit");
-        a.zap = None
-    }
     let sc = win::service("").unwrap_or(0);
+    let zap = sc == 4 && win::service_ours();
     Ok(
-        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp&&a.vpn.is_some(),"zap":a.zap.is_some(),"service":sc,"external":sc<=1&&a.zap.is_none()&&win::external()}),
+        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp&&a.vpn.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
     )
 }
 #[tauri::command]
@@ -199,10 +195,10 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     }
     if op == "off" {
         run.vpn = None;
-        return Ok("Ядро остановлено".into());
+        return Ok("Отключено".into());
     }
     if op == "zoff" {
-        run.zap = None;
+        win::stop_wait()?;
         return Ok("Стратегия остановлена".into());
     }
     let mut d = Db::read()?;
@@ -316,19 +312,19 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             run.warp = op == "warpOn";
             run.custom = op == "json";
             run.vpn = Some(win::Job::vpn(&d, run.custom, run.warp)?);
-            return Ok("Ядро запущено. Доступность сервера не проверена.".into());
+            return Ok("Подключено. Доступность сервера не проверена.".into());
         }
-        "zon" if run.zap.is_none() => {
+        "zon" => {
             if flow::installed().is_none() {
                 return Err("Сначала установите Flowseal".into());
             }
-            d.strategy = arg;
-            run.zap = Some(win::Job::zap(&d)?);
-            return Ok("Запуск стратегии".into());
+            d.strategy = arg.clone();
+            win::start_zap_service(&d, &arg)?;
+            msg = "Стратегия запущена через службу zapret".into();
         }
-        "stop" if run.zap.is_none() => {
+        "stop" => {
             win::stop_wait()?;
-            return Ok("Команда отправлена службе".into());
+            return Ok("Служба zapret остановлена".into());
         }
         _ => return Err("Действие недоступно".into()),
     }
@@ -401,7 +397,6 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
             let state = app.state::<Mutex<Session>>();
             let mut r = state.lock().unwrap();
             r.vpn = None;
-            r.zap = None;
         }
         u.install(data)
             .map_err(|_| "Не удалось запустить установщик обновления")?;
