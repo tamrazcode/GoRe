@@ -21,6 +21,7 @@ document.querySelectorAll('nav button').forEach((el,k)=>el.onclick=()=>page(k));
 $('zbadge').onclick=()=>page(2);$('ver').onclick=()=>page(5);
 function el(tag,txt,cls){const node=document.createElement(tag);node.textContent=txt;node.className=cls||'';return node}
 function render(){
+ trayDirty=true;
  renderExtra();
  const list=$('rows');list.replaceChildren();
  $('reload').hidden=!db.rows.some(x=>x.sub);
@@ -31,9 +32,10 @@ function render(){
  db.rows.forEach((x,i)=>{
  const row=el('div','','row'+(db.selected===i?' sel':''));
  const b=el('button','','server'),label=el('span',x.label);
+ if(x.flag){const f=el('img','','flag');f.src='flags/'+x.flag.toLowerCase()+'.svg';f.alt=x.flag;f.title=x.flag;f.width=20;f.height=15;label.prepend(f,' ')}
  label.append(el('small',[x.kind.toUpperCase(),x.transport?.toUpperCase(),x.tls,x.sub].filter(Boolean).join('  ·  ')));
  b.append(el('b',db.selected===i?'✓':x.kind.slice(0,2).toUpperCase()),label);
- b.onclick=()=>act('select','',i);b.title=x.label;row.append(b);
+ b.onclick=()=>act('select','',i);b.title=x.name||x.label;row.append(b);
  if(x.sub){const g=el('button','Подписка','small');g.title='Удалить подписку';g.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(g)}
  const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);list.append(row)
  });
@@ -48,9 +50,10 @@ function render(){
  paint()
 }
 function paint(){
- paintWarp();const s=live,selected=db.rows[db.selected],service=s.service===4;
- $('state').textContent=s.vpn?'Ядро запущено':selected?selected.label:'Нет подключения';
- $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selected.label+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':'HTTP / SOCKS5  ·  127.0.0.1:20808');
+ syncTray();
+ paintWarp();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
+ $('state').textContent=s.vpn?'Ядро запущено':selected?selectedName:'Нет подключения';
+ $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':'HTTP / SOCKS5  ·  127.0.0.1:20808');
  $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');
  $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
  $('conflict').hidden=!service;
@@ -68,7 +71,11 @@ async function act(op,arg='',i=0){
  try{const msg=await call('change',{op,arg,i});if(op==='add')$('input').value='';await refresh();note(msg);return true}
  catch(e){note(e);if(db)render();return false}finally{busy=false;$('add').textContent='＋ Добавить'}
 }
-$('paste').onclick=async()=>{try{const text=await navigator.clipboard.readText();record('clipboard');if(!text.trim())return note('Буфер обмена пуст');$('input').value=text.trim();$('input').focus()}catch{record('clipboardError');$('input').focus();note('Вставьте ссылку сочетанием Ctrl+V')}};
+$('paste').onclick=async e=>{
+ if(!e.isTrusted)return;
+ try{const text=(await call('clipboard_text')).trim();if(!text)return note('В буфере обмена нет текста');$('input').value=text;$('input').focus();$('input').setSelectionRange(text.length,text.length)}
+ catch(err){$('input').focus();note(err)}
+};
 document.querySelector('form').onsubmit=e=>{e.preventDefault();const raw=$('input').value.trim();if(!raw){$('input').focus();return note('Введите ссылку или адрес подписки')}act('add',raw)};
 $('input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('add').click()}};
 $('reload').onclick=()=>act('reload');

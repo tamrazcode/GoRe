@@ -1,4 +1,4 @@
-# Windows x64, PowerShell 7, Rust MSVC, Tauri CLI 2
+# Windows x64, PowerShell 5.1+, Rust MSVC, Tauri CLI 2
 param([string]$Tauri='tauri',[string]$Key="$env:LOCALAPPDATA\GoReSigning\release.key",[switch]$PackageOnly)
 $ErrorActionPreference='Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -24,6 +24,15 @@ try{
  if(!(Test-Path dist/wgcf.exe)){Invoke-WebRequest 'https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe' -OutFile dist/wgcf.exe}
  if((Get-FileHash dist/wgcf.exe).Hash -ne 'e222fd9443d7cb3264d825a3e86967797fc9c938507c5d93e3cc21e4aed11dcc'){throw 'Invalid wgcf checksum'}
  if(!(Test-Path dist/wgcf-LICENSE)){Invoke-WebRequest 'https://raw.githubusercontent.com/ViRb3/wgcf/v2.3.1/LICENSE' -OutFile dist/wgcf-LICENSE}
+ if(!(Test-Path dist/xray.exe)){
+  $archive=Join-Path $target 'xray.zip'
+  New-Item -ItemType Directory -Force $target,dist | Out-Null
+  Invoke-WebRequest 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-windows-64.zip' -OutFile $archive
+  if((Get-FileHash $archive).Hash -ne '1262522266337b824f07beb8e1375786b437683b3890105469088f8e17e0a69d'){throw 'Invalid Xray checksum'}
+  Expand-Archive $archive "$target\xray" -Force
+  Copy-Item "$target/xray/xray.exe" dist -Force
+ }
+ if(!(Test-Path dist/xray-LICENSE)){Invoke-WebRequest 'https://raw.githubusercontent.com/XTLS/Xray-core/v26.11.9/LICENSE' -OutFile dist/xray-LICENSE}
  if(!$PackageOnly){
   cargo test --release --locked -- --test-threads=1
   if($LASTEXITCODE){throw 'Tests failed'}
@@ -38,7 +47,8 @@ try{
  Copy-Item -LiteralPath $exe,"$exe.sig" -Destination release -Force
  Copy-Item -LiteralPath "$target/release/gore.exe" -Destination dist/GoRe.exe -Force
  $url="https://github.com/tamrazcode/GoRe/releases/download/v$v/$name"
- @{version=$v;url=$url;signature=$sig;notes="GoRe $v";pub_date=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')} | ConvertTo-Json | Set-Content release/latest.json -Encoding utf8NoBOM
+ $json=@{version=$v;url=$url;signature=$sig;notes="GoRe $v";pub_date=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')} | ConvertTo-Json
+ [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'release/latest.json'),$json,(New-Object System.Text.UTF8Encoding($false)))
  Get-FileHash "release/$name"
 }finally{
  if((Test-Path -LiteralPath $target) -and ((Resolve-Path -LiteralPath $target).Path -eq (Join-Path $PSScriptRoot 'target')) -and !((Get-Item -LiteralPath $target).Attributes -band [IO.FileAttributes]::ReparsePoint)){

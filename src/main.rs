@@ -1,5 +1,5 @@
 #![windows_subsystem = "windows"]
-mod diag;
+mod clipboard;mod tray;mod diag;
 mod flow;
 mod links;
 mod recovery;
@@ -241,7 +241,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             return Err("Для TUN нужны права администратора".into())
         }
         "pref" => match arg.as_str() {
-            "admin" => d.prefs.admin = i != 0,
+            "start_hidden"=>d.prefs.start_hidden=i!=0,"hide_on_close"=>d.prefs.hide_on_close=i!=0,"admin" => d.prefs.admin = i != 0,
             "vpn" => {
                 if i != 0 && d.items.is_empty() {
                     return Err("Сначала добавьте сервер VPN".into());
@@ -343,7 +343,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     if run.vpn.is_some() && op.starts_with("rule") || run.vpn.is_some() && op == "routeMode" {
         msg = "Правила применятся при следующем подключении".into()
     }
-    d.save()?;
+    d.save()?;tray::set_hide(d.prefs.hide_on_close);
     Ok(msg)
 }
 #[tauri::command]
@@ -417,12 +417,9 @@ fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _, _|tray::show(app)))
+        .setup(|app|{if tray::setup(app).is_err(){diag::log("tray","unavailable");tray::show(app.handle());}Ok(())})
+        .on_window_event(|w,e|{if let tauri::WindowEvent::CloseRequested{api,..}=e{tray::close(w,api)}})
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
@@ -432,7 +429,7 @@ fn main() {
             update,
             flow::flow,
             startup::processes,
-            window_control,
+            window_control,clipboard::clipboard_text,tray::tray_show,tray::tray_update,
             diag::ui_event
         ])
         .build(tauri::generate_context!())

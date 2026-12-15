@@ -1,5 +1,5 @@
 'use strict';
-const prefsMap={admin:'admin',vpn:'vpn',warpAuto:'warp',zapAuto:'zap'};
+const prefsMap={startHidden:"start_hidden",hideOnClose:"hide_on_close",admin:'admin',vpn:'vpn',warpAuto:'warp',zapAuto:'zap'};
 const labels={process_name:'Процесс',process_path:'Программа',domain_suffix:'Домен',ip_cidr:'Сеть'};
 function renderExtra(){
  const p=db.prefs||{rules:[]};

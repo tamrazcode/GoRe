@@ -1,6 +1,6 @@
 [package]
 name="gore"
-version="0.2.2"
+version="0.2.3"
 edition="2021"
 [build-dependencies]
 tauri-build= { version = "2", features = [] }
@@ -9,7 +9,7 @@ sha2="0.10"
 semver="1"
 tempfile="3"
 zip= {version="9",default-features=false,features= ["deflate-flate2-zlib-rs"] }
-tauri= { version = "2", features = [] }
+tauri= { version = "2", features = ["tray-icon"] }
 tauri-plugin-updater="2"
 tauri-plugin-single-instance="2"
 tauri-plugin-dialog="2"

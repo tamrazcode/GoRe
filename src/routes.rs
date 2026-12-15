@@ -1,15 +1,18 @@
 use crate::Res;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
-    pub admin: bool,
+    pub admin: bool,pub start_hidden:bool,pub hide_on_close:bool,
     pub vpn: bool,
     pub zap: bool,
     pub warp: bool,
     pub mode: String,
     pub rules: Vec<Rule>,
+}
+impl Default for Prefs{
+fn default()->Self{Self{admin:false,start_hidden:false,hide_on_close:true,vpn:false,zap:false,warp:false,mode:String::new(),rules:vec![]}}
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Rule {
@@ -132,6 +135,7 @@ impl Prefs {
 fn split_modes() {
     use std::{
         io::Write,
+        os::windows::process::CommandExt,
         process::{Command, Stdio},
     };
     let mut p = Prefs {
@@ -158,6 +162,7 @@ fn split_modes() {
         );
         assert_eq!(c["route"]["rules"][2]["process_name"][0], "firefox.exe");
         let mut ch = Command::new("dist/sing-box.exe")
+            .creation_flags(0x08000000)
             .args(["check", "-c", "stdin"])
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())

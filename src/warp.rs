@@ -140,6 +140,7 @@ fn profiles() {
     for tun in [true, false] {
         let c = config(&s, tun).unwrap();
         let mut child = Command::new("dist/sing-box.exe")
+            .creation_flags(0x08000000)
             .args(["check", "-c", "stdin"])
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())

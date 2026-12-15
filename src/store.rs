@@ -53,6 +53,100 @@ fn path() -> PathBuf {
         .join("GoRe")
         .join("profiles.dat")
 }
+pub const COUNTRY_CODES: &str = "ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cp cr cu cv cw cx cy cz de dg dj dk dm do dz ec ee eg eh er es et eu fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs gt gu gw gy hk hm hn hr ht hu ic id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pc pe pf pg ph pk pl pm pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um un us uy uz va vc ve vg vi vn vu wf ws xk xx ye yt za zm zw";
+fn supported_country(code: &str) -> bool {
+    let code = code.to_ascii_lowercase();
+    COUNTRY_CODES.split_whitespace().any(|c| c == code)
+}
+fn flag_result(label: &str, start: usize, end: usize, code: &str) -> Option<(String, String)> {
+    let mut cleaned = format!("{}{}", &label[..start], &label[end..])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    cleaned = cleaned
+        .trim_matches(|c: char| {
+            c.is_whitespace() || "|,;:-–—•".contains(c)
+        })
+        .to_string();
+    if cleaned.is_empty() {
+        cleaned = label.trim().to_string();
+    }
+    Some((code.to_ascii_uppercase(), cleaned))
+}
+pub fn country_flag(label: &str) -> Option<(String, String)> {
+    let chars: Vec<(usize, char)> = label.char_indices().collect();
+    for i in 0..chars.len().saturating_sub(1) {
+        let a = chars[i].1 as u32;
+        let b = chars[i + 1].1 as u32;
+        if (0x1F1E6..=0x1F1FF).contains(&a) && (0x1F1E6..=0x1F1FF).contains(&b) {
+            let code = String::from_utf8(vec![
+                b'A' + (a - 0x1F1E6) as u8,
+                b'A' + (b - 0x1F1E6) as u8,
+            ])
+            .ok()?;
+            if supported_country(&code) {
+                return flag_result(
+                    label,
+                    chars[i].0,
+                    chars[i + 1].0 + chars[i + 1].1.len_utf8(),
+                    &code,
+                );
+            }
+        }
+    }
+    for i in 0..chars.len() {
+        let close = match chars[i].1 {
+            '[' => ']',
+            '(' => ')',
+            _ => continue,
+        };
+        if let Some(j) = (i + 1..chars.len()).find(|&j| chars[j].1 == close) {
+            let inner: String = chars[i + 1..j].iter().map(|c| c.1).collect();
+            let token = inner.trim();
+            if token.len() == 2
+                && token.chars().all(|c| c.is_ascii_alphabetic())
+                && supported_country(token)
+            {
+                return flag_result(label, chars[i].0, chars[j].0 + 1, token);
+            }
+        }
+    }
+    let delimiter = |c: char| {
+        c.is_whitespace() || "|,;:-–—•[]()/".contains(c)
+    };
+    let mut i = 0;
+    while i < label.len() {
+        let ch = label[i..].chars().next().unwrap();
+        if ch.is_whitespace() {
+            i += ch.len_utf8();
+            continue;
+        }
+        let start = i;
+        while i < label.len() && !label[i..].chars().next().unwrap().is_whitespace() {
+            i += label[i..].chars().next().unwrap().len_utf8();
+        }
+        let word = &label[start..i];
+        let mut a = 0;
+        let mut b = word.len();
+        while a < b {
+            let c = word[a..].chars().next().unwrap();
+            if delimiter(c) { a += c.len_utf8() } else { break }
+        }
+        while b > a {
+            let c = word[a..b].chars().next_back().unwrap();
+            if delimiter(c) { b -= c.len_utf8() } else { break }
+        }
+        let token = &word[a..b];
+        if token.len() == 2
+            && token.bytes().all(|c| c.is_ascii_uppercase())
+            && !token.eq_ignore_ascii_case("ws")
+            && supported_country(token)
+        {
+            return flag_result(label, start + a, start + b, token);
+        }
+    }
+    None
+}
 impl Db {
     pub fn read() -> Res<Self> {
         let p = path();
@@ -73,8 +167,9 @@ impl Db {
     }
     pub fn view(&self) -> Value {
         let rows=self.items.iter().map(|e|{
-let (label,o)=links::parse(&e.link).unwrap_or_default();
-json!({"label":label,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
+let (name,o)=links::parse(&e.link).unwrap_or_default();
+let (flag,label)=match country_flag(&name){Some((f,s))=>(Some(f),s),None=>(None,name.clone())};
+json!({"label":label,"name":name,"flag":flag,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
 }).collect::<Vec<_>>();
         json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"auto":!self.manual,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
     }
@@ -99,7 +194,7 @@ json!({"label":label,"kind":o["type"],"transport":o["transport"]["type"],"tls":i
             }
         }
         if entries.is_empty() {
-            return Err("Нет поддерживаемых ссылок. Нужны VLESS, Trojan, SS или Hysteria2. XHTTP пока доступен только через JSON Xray.".into());
+            return Err("Нет поддерживаемых ссылок. Нужны VLESS (включая XHTTP), Trojan, Shadowsocks или Hysteria2. Для других протоколов используйте свой профиль JSON.".into());
         }
         if !source.is_empty() {
             self.items.retain(|e| e.source != source)
@@ -171,4 +266,28 @@ fn subscription() {
     assert_eq!(d.items.len(), 2);
     d.merge(s.into(), "trojan://pass@b").unwrap();
     assert_eq!(d.items.len(), 1);
+}
+#[test]
+fn flags() {
+    assert_eq!(country_flag("🇳🇱 gore-ws"), Some(("NL".into(), "gore-ws".into())));
+    assert_eq!(country_flag("NL gore-reality"), Some(("NL".into(), "gore-reality".into())));
+    assert_eq!(country_flag("[DE] Berlin"), Some(("DE".into(), "Berlin".into())));
+    assert_eq!(country_flag("gore-ws (fr)"), Some(("FR".into(), "gore-ws".into())));
+    assert_eq!(country_flag("gore-ws | NL"), Some(("NL".into(), "gore-ws".into())));
+    assert_eq!(country_flag("gore-ws"), None);
+    assert_eq!(country_flag("Fast WS node"), None);
+    assert_eq!(country_flag("ZZ node"), None);
+    for code in COUNTRY_CODES.split_whitespace() {
+        assert!(std::path::Path::new(&format!("ui/flags/{code}.svg")).is_file(), "{code}");
+    }
+}
+#[test]
+fn view_flags() {
+    let mut d = Db::default();
+    d.merge(String::new(), "trojan://pass@a#NL%20Node").unwrap();
+    let v = d.view();
+    let row = &v["rows"][0];
+    assert_eq!(row["flag"], "NL");
+    assert_eq!(row["label"], "Node");
+    assert_eq!(row["name"], "NL Node");
 }

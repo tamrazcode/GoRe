@@ -198,15 +198,43 @@ impl Job {
             Ok(job)
         }
     }
+    fn spawn(
+        job: &Job,
+        mut cmd: Command,
+        data: Option<&[u8]>,
+        missing: &str,
+    ) -> Res<std::process::Child> {
+        if data.is_some() {
+            cmd.stdin(Stdio::piped());
+        }
+        let mut child = cmd
+            .creation_flags(CREATE_NO_WINDOW)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| missing.to_string())?;
+        if unsafe { AssignProcessToJobObject(job.0 as _, child.as_raw_handle()) } == 0 {
+            let _ = child.kill();
+            return Err("Ошибка контроля VPN".into());
+        }
+        if let Some(data) = data {
+            if let Some(mut pipe) = child.stdin.take() {
+                pipe.write_all(data)
+                    .map_err(|_| "Ошибка передачи профиля")?;
+            }
+        }
+        Ok(child)
+    }
     pub fn vpn(d: &Db, custom: bool, warp: bool) -> Res<Self> {
         let sb = std::env::current_exe()
             .unwrap()
             .with_file_name("sing-box.exe");
-        let mut cmd = Command::new(&sb);
-        let mut data = vec![];
+        let job = Self::new()?;
+        let mut children = Vec::new();
+        let mut files = Vec::new();
         if custom {
-            let x = !d.xray.is_empty();
-            if x {
+            let mut cmd = Command::new(&sb);
+            if !d.xray.is_empty() {
                 cmd = Command::new(&d.xray);
             }
             let path = PathBuf::from(&d.custom);
@@ -215,6 +243,7 @@ impl Job {
             }
             cmd.current_dir(path.parent().unwrap())
                 .args(["run", "-c", &d.custom]);
+            children.push(Self::spawn(&job, cmd, None, "Не найдено ядро VPN")?);
         } else if warp {
             if d.warp_tun && !admin() {
                 return Err("Для TUN запустите GoRe от имени администратора".into());
@@ -223,47 +252,88 @@ impl Job {
             if d.warp_tun {
                 d.prefs.apply(&mut c)?
             }
-            data = serde_json::to_vec(&c).unwrap();
-            cmd.args(["run", "-c", "stdin"]).stdin(Stdio::piped());
+            let data = serde_json::to_vec(&c).unwrap();
+            let mut cmd = Command::new(&sb);
+            cmd.args(["run", "-c", "stdin"]);
+            children.push(Self::spawn(&job, cmd, Some(&data), "Не найдено ядро VPN")?);
         } else {
             if d.tun && !admin() {
                 return Err("Для TUN запустите GoRe от имени администратора".into());
             }
             let item = d.items.get(d.selected).ok_or("Добавьте сервер")?;
             let (_, o) = links::parse(&item.link).ok_or("Формат не поддерживается")?;
-            let mut c = links::config(o, d.tun);
-            if d.tun {
-                d.prefs.apply(&mut c)?
+            if o["transport"]["type"] == "xhttp" {
+                let xray = std::env::current_exe().unwrap().with_file_name("xray.exe");
+                let (config, front) = if d.tun {
+                    let port = free_port()?;
+                    let mut front = links::tun_front(port);
+                    d.prefs.apply(&mut front)?;
+                    (links::xray_config(&o, port)?, Some(front))
+                } else {
+                    (links::xray_config(&o, 20808)?, None)
+                };
+                let file = tempfile::Builder::new()
+                    .prefix("gore-xray-")
+                    .suffix(".json")
+                    .tempfile()
+                    .map_err(|_| "Нет временной папки")?;
+                std::fs::write(file.path(), config.to_string())
+                    .map_err(|_| "Ошибка подготовки Xray")?;
+                let mut cmd = Command::new(&xray);
+                cmd.args(["run", "-c"]).arg(file.path());
+                children.push(Self::spawn(
+                    &job,
+                    cmd,
+                    None,
+                    "Не найден xray.exe. Переустановите GoRe.",
+                )?);
+                files.push(file);
+                if let Some(front) = front {
+                    let data = serde_json::to_vec(&front).unwrap();
+                    let mut cmd = Command::new(&sb);
+                    cmd.args(["run", "-c", "stdin"]);
+                    children.push(Self::spawn(&job, cmd, Some(&data), "Не найдено ядро VPN")?);
+                }
+            } else {
+                let mut c = links::config(o, d.tun);
+                if d.tun {
+                    d.prefs.apply(&mut c)?
+                }
+                let data = serde_json::to_vec(&c).unwrap();
+                let mut cmd = Command::new(&sb);
+                cmd.args(["run", "-c", "stdin"]);
+                children.push(Self::spawn(&job, cmd, Some(&data), "Не найдено ядро VPN")?);
             }
-            data = serde_json::to_vec(&c).unwrap();
-            cmd.args(["run", "-c", "stdin"]).stdin(Stdio::piped());
         }
-        let job = Self::new()?;
-        let mut child = cmd
-            .creation_flags(CREATE_NO_WINDOW)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| "Не найдено ядро VPN")?;
-        if unsafe { AssignProcessToJobObject(job.0 as _, child.as_raw_handle()) } == 0 {
-            let _ = child.kill();
-            return Err("Ошибка контроля VPN".into());
-        }
-        if let Some(mut pipe) = child.stdin.take() {
-            pipe.write_all(&data)
-                .map_err(|_| "Ошибка передачи профиля")?;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(450));
-        std::thread::spawn(move || {
-            if let Ok(code) = child.wait() {
-                crate::diag::log("coreExit", &code.to_string())
+        std::thread::sleep(std::time::Duration::from_millis(
+            if children.len() > 1 { 700 } else { 450 },
+        ));
+        for child in &mut children {
+            if child.try_wait().ok().flatten().is_some() {
+                return Err("Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into());
             }
-        });
+        }
         if !job.active() {
             return Err("Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into());
         }
+        drop(files);
+        for mut child in children {
+            std::thread::spawn(move || {
+                if let Ok(code) = child.wait() {
+                    crate::diag::log("coreExit", &code.to_string())
+                }
+            });
+        }
         Ok(job)
     }
+}
+fn free_port() -> Res<u16> {
+    let listener =
+        std::net::TcpListener::bind("127.0.0.1:0").map_err(|_| "Нет свободного локального порта")?;
+    listener
+        .local_addr()
+        .map(|a| a.port())
+        .map_err(|_| "Нет свободного локального порта".into())
 }
 pub fn external() -> bool {
     unsafe {

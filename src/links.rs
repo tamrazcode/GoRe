@@ -49,9 +49,6 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
     let kind = match u.scheme() {
         "vless" => {
             o["uuid"] = json!(id);
-            if !q("flow").is_empty() {
-                o["flow"] = json!(q("flow"))
-            }
             "vless"
         }
         "trojan" => {
@@ -82,7 +79,8 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
         _ => return None,
     };
     o["type"] = json!(kind);
-    match q("type").as_str() {
+    let transport = q("type");
+    match transport.as_str() {
         "" | "tcp" | "raw" => {}
         "ws" => {
             o["transport"] = json!({"type":"ws","path":q("path")});
@@ -91,7 +89,51 @@ pub fn parse(input: &str) -> Option<(String, Value)> {
             }
         }
         "grpc" => o["transport"] = json!({"type":"grpc","service_name":q("serviceName")}),
+        "xhttp" | "splithttp" if kind == "vless" => {
+            let path = {
+                let p = q("path");
+                if p.is_empty() { "/".to_string() } else { p }
+            };
+            let mode = {
+                let m = q("mode");
+                if m.is_empty() { "auto".to_string() } else { m }
+            };
+            if path.len() > 2048
+                || path.chars().any(char::is_control)
+                || !matches!(mode.as_str(), "auto" | "packet-up" | "stream-up" | "stream-one")
+            {
+                return None;
+            }
+            let mut tr = json!({"type":"xhttp","path":path,"mode":mode});
+            let host_header = q("host");
+            if !host_header.is_empty() {
+                if host_header.len() > 2048 || host_header.chars().any(char::is_control) {
+                    return None;
+                }
+                tr["host"] = json!(host_header);
+            }
+            let extra = q("extra");
+            if !extra.is_empty() {
+                if extra.len() > 16384 {
+                    return None;
+                }
+                let extra: Value = serde_json::from_str(&extra).ok()?;
+                if !extra.is_object() {
+                    return None;
+                }
+                tr["extra"] = extra;
+            }
+            let encryption = q("encryption");
+            if !encryption.is_empty() {
+                tr["encryption"] = json!(encryption);
+            }
+            o["transport"] = tr;
+        }
         _ => return None,
+    }
+    if kind == "vless" && !matches!(transport.as_str(), "xhttp" | "splithttp") && !q("flow").is_empty()
+    {
+        o["flow"] = json!(q("flow"))
     }
     let sec = q("security");
     if !matches!(sec.as_str(), "" | "none" | "tls" | "reality") {
@@ -168,6 +210,88 @@ pub fn config(out: Value, tun: bool) -> Value {
     }
     c
 }
+pub fn xray_config(out: &Value, port: u16) -> Res<Value> {
+    let transport = out["transport"].as_object().ok_or("Нет XHTTP-транспорта")?;
+    if transport.get("type").and_then(Value::as_str) != Some("xhttp") {
+        return Err("Нет XHTTP-транспорта".into());
+    }
+    let host = out["server"].as_str().ok_or("Некорректный сервер XHTTP")?;
+    let remote_port = out["server_port"]
+        .as_u64()
+        .filter(|&p| (1..=65535).contains(&p))
+        .ok_or("Некорректный порт XHTTP")?;
+    let id = out["uuid"].as_str().ok_or("Некорректный UUID")?;
+    let mut user = json!({
+        "id": id,
+        "encryption": transport.get("encryption").and_then(Value::as_str).unwrap_or("none")
+    });
+    if let Some(flow) = out["flow"].as_str().filter(|f| !f.is_empty()) {
+        user["flow"] = json!(flow);
+    }
+    let mut stream = json!({"network":"xhttp"});
+    let tls = &out["tls"];
+    if tls.is_object() {
+        let fingerprint = tls["utls"]["fingerprint"]
+            .as_str()
+            .filter(|f| !f.is_empty())
+            .unwrap_or("chrome");
+        let sni = tls["server_name"].as_str().filter(|s| !s.is_empty());
+        if tls["reality"].is_object() {
+            stream["security"] = json!("reality");
+            let mut reality = json!({
+                "fingerprint": fingerprint,
+                "publicKey": tls["reality"]["public_key"],
+                "shortId": tls["reality"]["short_id"]
+            });
+            if let Some(sni) = sni {
+                reality["serverName"] = json!(sni);
+            }
+            stream["realitySettings"] = reality;
+        } else {
+            stream["security"] = json!("tls");
+            let mut settings = json!({"fingerprint": fingerprint});
+            if let Some(sni) = sni {
+                settings["serverName"] = json!(sni);
+            }
+            if let Some(alpn) = tls["alpn"].as_array() {
+                settings["alpn"] = json!(alpn);
+            }
+            stream["tlsSettings"] = settings;
+        }
+    } else {
+        stream["security"] = json!("none");
+    }
+    let mut xhttp = json!({
+        "path": transport.get("path").cloned().unwrap_or_else(|| json!("/")),
+        "mode": transport.get("mode").cloned().unwrap_or_else(|| json!("auto"))
+    });
+    if let Some(h) = transport.get("host") {
+        xhttp["host"] = h.clone();
+    }
+    if let Some(e) = transport.get("extra") {
+        xhttp["extra"] = e.clone();
+    }
+    stream["xhttpSettings"] = xhttp;
+    Ok(json!({
+        "log": {"loglevel": "warning"},
+        "inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "mixed", "settings": {"auth": "noauth", "udp": true}}],
+        "outbounds": [{
+            "protocol": "vless",
+            "settings": {"vnext": [{"address": host, "port": remote_port, "users": [user]}]},
+            "streamSettings": stream
+        }]
+    }))
+}
+pub fn tun_front(port: u16) -> Value {
+    json!({
+        "log": {"level": "warn"},
+        "inbounds": [{"type": "tun", "address": ["172.29.0.1/30"], "auto_route": true, "strict_route": true, "stack": "mixed"}],
+        "dns": {"servers": [{"type": "local", "tag": "local"}, {"type": "https", "tag": "remote", "server": "1.1.1.1", "detour": "vpn"}], "final": "remote"},
+        "route": {"auto_detect_interface": true, "default_domain_resolver": "local", "rules": [{"port": 53, "action": "hijack-dns"}], "final": "vpn"},
+        "outbounds": [{"type": "socks", "tag": "vpn", "server": "127.0.0.1", "server_port": port, "version": "5"}]
+    })
+}
+
 #[test]
 fn imports() {
     let x="vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls&type=ws&path=%2Fa#Example%20WS";
@@ -175,7 +299,7 @@ fn imports() {
     assert_eq!(name, "Example WS");
     assert_eq!(o["transport"]["path"], "/a");
     assert_eq!(lines(&STANDARD.encode(x)), vec![x]);
-    assert!(parse("vless://x@y?type=xhttp").is_none());
+    assert!(parse("vless://x@y?type=kcp").is_none());
     assert_eq!(
         parse("ss://YWVzLTEyOC1nY206cGFzcw@example.org:80")
             .unwrap()
@@ -192,9 +316,110 @@ fn imports() {
     );
 }
 #[test]
+fn xhttp_links() {
+    let link = "vless://11111111-1111-4111-8111-111111111111@example.org:443?type=xhttp&security=reality&sni=www.example.com&fp=chrome&pbk=eGjsq-1bTItSi448hnpbXv6_8OamCZWoemCtrZMB3KU&sid=deadbeef&path=%2Fxh&host=cdn.example.org&mode=auto&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%7D#NL%20XHTTP";
+    let (label, o) = parse(link).unwrap();
+    assert_eq!(label, "NL XHTTP");
+    assert_eq!(o["type"], "vless");
+    assert_eq!(o["transport"]["type"], "xhttp");
+    assert_eq!(o["transport"]["path"], "/xh");
+    assert_eq!(o["transport"]["host"], "cdn.example.org");
+    assert_eq!(o["transport"]["mode"], "auto");
+    assert_eq!(o["transport"]["extra"]["xPaddingBytes"], "100-1000");
+    assert_eq!(o["tls"]["reality"]["short_id"], "deadbeef");
+    let (_, alias) = parse("vless://11111111-1111-4111-8111-111111111111@example.org:443?type=splithttp&path=%2Fx#A").unwrap();
+    assert_eq!(alias["transport"]["type"], "xhttp");
+    assert_eq!(alias["transport"]["mode"], "auto");
+    assert_eq!(alias["transport"]["path"], "/x");
+    let (_, defaults) = parse("vless://11111111-1111-4111-8111-111111111111@example.org:443?type=xhttp#A").unwrap();
+    assert_eq!(defaults["transport"]["path"], "/");
+    assert_eq!(defaults["transport"]["mode"], "auto");
+    assert!(parse("vless://x@y?type=xhttp&extra=notjson").is_none());
+    assert!(parse("vless://x@y?type=xhttp&extra=%5B%5D").is_none());
+    assert!(parse("vless://x@y?type=xhttp&mode=bogus").is_none());
+    assert!(parse("trojan://x@y?type=xhttp").is_none());
+    let c = xray_config(&o, 20808).unwrap();
+    assert_eq!(c["inbounds"][0]["protocol"], "mixed");
+    assert_eq!(c["inbounds"][0]["port"], 20808);
+    assert_eq!(c["outbounds"][0]["protocol"], "vless");
+    let s = &c["outbounds"][0]["streamSettings"];
+    assert_eq!(s["network"], "xhttp");
+    assert_eq!(s["security"], "reality");
+    assert_eq!(s["realitySettings"]["publicKey"], "eGjsq-1bTItSi448hnpbXv6_8OamCZWoemCtrZMB3KU");
+    assert_eq!(s["xhttpSettings"]["path"], "/xh");
+    assert_eq!(s["xhttpSettings"]["host"], "cdn.example.org");
+    assert_eq!(s["xhttpSettings"]["extra"]["xPaddingBytes"], "100-1000");
+    let users = &c["outbounds"][0]["settings"]["vnext"][0]["users"][0];
+    assert_eq!(users["id"], "11111111-1111-4111-8111-111111111111");
+    assert_eq!(users["encryption"], "none");
+}
+
+#[test]
+fn validate_xhttp_configs_with_bundled_xray() {
+    use std::{os::windows::process::CommandExt, process::Command};
+    for sample in [
+        "vless://11111111-1111-4111-8111-111111111111@203.0.113.10:443?type=xhttp&security=reality&sni=www.example.com&fp=chrome&pbk=eGjsq-1bTItSi448hnpbXv6_8OamCZWoemCtrZMB3KU&sid=07759ef874c6d4f8&path=%2Fxh&mode=auto#A",
+        "vless://11111111-1111-4111-8111-111111111111@example.org:443?type=xhttp&security=tls&sni=example.org&alpn=h2%2Chttp%2F1.1&path=%2Fx&host=cdn.example.org&mode=packet-up&extra=%7B%22xPaddingBytes%22%3A%22100-1000%22%7D#B",
+        "vless://11111111-1111-4111-8111-111111111111@10.0.0.10:80?type=splithttp&security=none&path=%2Fx#C",
+    ] {
+        let out = parse(sample).unwrap().1;
+        let config = xray_config(&out, 20808).unwrap();
+        let file = tempfile::Builder::new().suffix(".json").tempfile().unwrap();
+        std::fs::write(file.path(), config.to_string()).unwrap();
+        let result = Command::new("dist/xray.exe")
+            .creation_flags(0x08000000)
+            .args(["run", "-test", "-c"])
+            .arg(file.path())
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{sample} {}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}
+
+#[test]
+fn validate_tun_front_with_bundled_core() {
+    use crate::routes::Prefs;
+    use std::{
+        io::Write,
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+    let mut p = Prefs {
+        mode: "include".into(),
+        ..Default::default()
+    };
+    p.add("process_name", "firefox").unwrap();
+    let mut c = tun_front(20809);
+    assert_eq!(c["outbounds"][0]["type"], "socks");
+    assert_eq!(c["outbounds"][0]["server_port"], 20809);
+    p.apply(&mut c).unwrap();
+    let mut child = Command::new("dist/sing-box.exe")
+        .creation_flags(0x08000000)
+        .args(["check", "-c", "stdin"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(c.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
 fn validate_generated_configs_with_bundled_core() {
     use std::{
         io::Write,
+        os::windows::process::CommandExt,
         process::{Command, Stdio},
     };
     for sample in [
@@ -206,7 +431,7 @@ fn validate_generated_configs_with_bundled_core() {
     ] {
         for tun in [true,false] {
             let config=config(parse(sample).unwrap().1,tun);
-            let mut child=Command::new("dist/sing-box.exe").args(["check","-c","stdin"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+            let mut child=Command::new("dist/sing-box.exe").creation_flags(0x08000000).args(["check","-c","stdin"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
             child.stdin.take().unwrap().write_all(config.to_string().as_bytes()).unwrap();
             let result=child.wait_with_output().unwrap(); assert!(result.status.success(), "{sample} tun={tun} {result:?}");
         }

@@ -1,6 +1,6 @@
 {
   "productName": "GoRe",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "identifier": "dev.tamrazcode.gore",
   "build": {
     "frontendDist": "ui"
@@ -14,7 +14,7 @@
         "height": 750,
         "minWidth": 830,
         "minHeight": 665,
-        "center": true,
+        "visible": false, "center": true,
         "backgroundColor": "#0e100f"
       }
     ],
@@ -36,7 +36,9 @@
       "dist/wgcf-LICENSE":"wgcf-LICENSE",
       "dist/sing-box.exe": "sing-box.exe",
       "dist/libcronet.dll": "libcronet.dll",
-      "dist/LICENSE": "sing-box-LICENSE"
+      "dist/LICENSE": "sing-box-LICENSE",
+      "dist/xray.exe": "xray.exe",
+      "dist/xray-LICENSE": "xray-LICENSE"
     },
     "createUpdaterArtifacts": true,
     "windows": {
