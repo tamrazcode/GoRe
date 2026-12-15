@@ -1,0 +1,27 @@
+name: Publish GoRe
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish signed Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version release/latest.json)
+          [[ "$TAG" == "v$version" ]]
+          file="GoRe_${version}_x64-setup.exe"
+          test -s "release/$file"
+          test -s "release/$file.sig"
+          [[ "$(cat "release/$file.sig")" == "$(jq -r .signature release/latest.json)" ]]
+          jq --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$file" '.url=$url' release/latest.json > latest.json
+          gh release create "$TAG" --verify-tag --title "GoRe $version" --notes "Windows x64. Для установки скачайте $file. Файлы .sig и latest.json предназначены для обновлений. Инструкции и ограничения описаны в README." "release/$file" "release/$file.sig" latest.json
