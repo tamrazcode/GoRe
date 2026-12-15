@@ -40,9 +40,10 @@ function render(){
  });
  if(manual.length)groups.push({title:'Добавленные вручную',rows:manual});
  groups.forEach(g=>{
+  const group=el('section','','subscriptionGroup');
   const card=el('div','','groupCard');
   const heading=el('div','','groupHeading');
-  heading.append(el('span',g.title,'groupTitle'));
+  heading.append(el('h3',g.title,'groupTitle'));
   const targets=[];
   if(g.rows[0][0].group!=null){
    const check=el('button','','groupProbe');
@@ -54,7 +55,7 @@ function render(){
    icon.append(path);check.append(icon);heading.append(check);
    check.onclick=()=>probeSubscription(card,check,targets);
   }
-  card.append(heading);
+  group.append(heading,card);
   g.rows.forEach(([x,i])=>{
    const row=el('div','','row'+(db.selected===i?' sel':''));
    const b=el('button','','server'),label=el('span',x.label);
@@ -66,7 +67,7 @@ function render(){
    if(x.sub){const sub=el('button','Подписка','small');sub.title='Удалить подписку';sub.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(sub)}
    const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);card.append(row);
   });
-  list.append(card);
+  list.append(group);
  });
  $('strategy').replaceChildren(...db.files.map(x=>new Option(x.slice(0,-4),x)));$('strategy').value=db.strategy;
  $('folder').textContent=db.folder;

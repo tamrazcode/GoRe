@@ -1,5 +1,5 @@
 (() => {
-  const selector = '#rows,main section:not(#home),#matches,#zapDialogBody,.selectMenu';
+  const selector = '#rows,main > section:not(#home),#matches,#zapDialogBody,.selectMenu';
   const layers = new Map();
   let pending = false;
   function refresh() {

@@ -1,16 +1,16 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><title>GoRe</title><link rel="stylesheet" href="style.css"><script defer src="controls.js"></script><script defer src="select.js"></script><script defer src="tray.js"></script><script defer src="app.js"></script><script defer src="window.js"></script><script defer src="scroll-edges.js"></script></head><body>
 <header id="titlebar">
- <div id="dragbar"><strong>GoRe</strong><small>v0.2.11</small></div>
+ <div id="dragbar"><strong>GoRe</strong><small>v0.2.12</small></div>
  <button id="minimize" title="Свернуть" aria-label="Свернуть"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10"/></svg></button>
  <button id="maximize" title="Развернуть" aria-label="Развернуть"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/><path d="M5 5V2.5h8.5V11H11M2.5 5H11v8.5H2.5Z"/></svg></button>
  <button id="closeWindow" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>
 </header>
 <aside><div class="brand"><img src="logo.svg" width="30" height="30" alt="">GoRe</div>
 <nav aria-label="Основные разделы"><button data-page="0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10h-6v-7H9v7H3z"/></svg>Главная</button><button data-page="1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1"/></svg>Серверы</button><button data-page="4"><svg viewBox="0 0 24 24"><path d="M12 21v-6Q12 8 4 8M4 8l4-4M4 8l4 4M12 16q0-8 8-8M20 8l-4-4m4 4-4 4"/></svg>Маршруты</button><button data-page="5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg>Настройки</button></nav>
-<nav class="secondaryNav" aria-label="Дополнительные подключения"><button data-page="2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Zapret</button><button data-page="3"><svg viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8Z"/></svg>WARP</button></nav><footer><button id="zbadge"></button><button id="updateBadge" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Обновить</span><small id="newVersion"></small></button><button id="ver">GoRe &nbsp; v0.2.11</button></footer></aside>
+<nav class="secondaryNav" aria-label="Дополнительные подключения"><button data-page="2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Zapret</button><button data-page="3"><svg viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8Z"/></svg>WARP</button></nav><footer><button id="zbadge"></button><button id="updateBadge" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Обновить</span><small id="newVersion"></small></button><button id="ver">GoRe &nbsp; v0.2.12</button></footer></aside>
 <main><section id="home">
 <div id="hero"><div id="modes"><button id="tun">TUN</button><button id="proxy">Локальный прокси</button><button id="sysProxy">Системный прокси</button></div>
-<div id="signal"><button id="power" aria-label="Подключить"><svg class="powerIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg><svg class="pauseIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M19 12v28M33 12v28"/></svg><span class="orbit" aria-hidden="true"></span><span class="pulse" aria-hidden="true"></span></button></div>
+<div id="signal"><button id="power" aria-label="Подключить"><svg class="powerIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg><svg class="pauseIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M19 12v28M33 12v28"/></svg><svg class="orbit" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 1.5 A48.5 48.5 0 0 1 98.5 50"/></svg></button></div>
 <h2 id="state">Нет подключения</h2><p id="desc"></p></div>
 <h1 id="servers" hidden>Серверы</h1>
 <form><textarea id="input" rows="1" maxlength="65536" placeholder="Ссылка VPN или адрес подписки" aria-label="Ссылки VPN и подписки" spellcheck="false"></textarea><button type="button" id="paste"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3M8 3h8v5H8z"/></svg> Вставить</button><button type="button" id="qrImport" title="Открыть изображение с QR-кодом" aria-label="Импорт QR из изображения">QR</button><button class="primary" id="add">＋ Добавить</button></form>
@@ -19,38 +19,44 @@
 <section id="zap" hidden>
 <h1>Zapret</h1>
 <article id="conflict" hidden><h2 id="zs"></h2><p>Чтобы запустить копию GoRe, сначала остановите внешнюю службу. Её файлы останутся на месте.</p><button id="service">Остановить службу</button></article>
-<article><h2>Стратегия GoRe</h2><p id="folder"></p><div class="line"><select id="strategy" aria-label="Стратегия"></select><button class="primary" id="startZ"></button></div><p id="hint"></p></article>
-<h2 class="zapGroup">Обновления и служба Windows</h2><article><div class="line"><h2 id="flowTitle">Flowseal</h2><button id="flowCheck"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1 6"/></svg> Проверить</button></div>
+<h2 class="sectionHeading">Стратегия GoRe</h2>
+<article><p id="folder"></p><div class="line"><select id="strategy" aria-label="Стратегия"></select><button class="primary" id="startZ"></button></div><p id="hint"></p></article>
+<h2 class="sectionHeading">Обновления и служба Windows</h2><article><div class="line"><h3 id="flowTitle">Flowseal</h3><button id="flowCheck"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1 6"/></svg> Проверить</button></div>
 <p id="flowInfo" role="status">Проверяем GitHub…</p>
 <button class="primary" id="flowInstall" hidden>Обновить</button></article>
-<article id="zapServiceCard"><h2>Служба zapret</h2><p id="zapServiceInfo">Управление службой Windows zapret.</p><div class="controls"><button id="zapReinstall">Переустановить службу</button><button id="zapServiceStatus">Проверить статус</button><button id="zapRemove">Удалить службу</button></div></article>
-<h2 class="zapGroup">Фильтры трафика</h2><article id="zapFlowSettings"><details><summary>Настроить фильтры Flowseal</summary><div class="line"><h3>Дополнительные параметры</h3><span id="zapSettingsHint" class="smallNote"></span></div>
+<article id="zapServiceCard"><h3>Служба zapret</h3><p id="zapServiceInfo">Управление службой Windows zapret.</p><div class="controls"><button id="zapReinstall">Переустановить службу</button><button id="zapServiceStatus">Проверить статус</button><button id="zapRemove">Удалить службу</button></div></article>
+<h2 class="sectionHeading">Фильтры трафика</h2><article id="zapFlowSettings"><details><summary>Настроить фильтры Flowseal</summary><div class="line"><h3>Дополнительные параметры</h3><span id="zapSettingsHint" class="smallNote"></span></div>
 <div class="settingBlock" id="gameFilterBlock"><div class="settingHead"><h3>Game Filter</h3><span id="gameStatus" class="statusPill"></span></div><p>Дополнительные порты, которые zapret обрабатывает как игровой трафик.</p><div class="settingRow"><label for="gameMode">Режим</label><select id="gameMode"><option value="disabled">Отключён</option><option value="all">TCP и UDP</option><option value="tcp">Только TCP</option><option value="udp">Только UDP</option></select></div><div class="settingRow two"><label for="gameTcp">Порты TCP</label><input id="gameTcp" class="settingInput" spellcheck="false" placeholder="1024-65535"><label for="gameUdp">Порты UDP</label><input id="gameUdp" class="settingInput" spellcheck="false" placeholder="1024-65535"></div><button id="gameApply" class="primary">Сохранить Game Filter</button></div>
 <div class="settingBlock" id="youtubeBlock"><div class="settingHead"><h3>YouTube WS</h3><span id="youtubeStatus" class="statusPill"></span></div><p>Режим обхода для YouTube WebSocket через GooglevideoWS.</p><div class="settingRow"><label for="youtubeWs">Режим</label><select id="youtubeWs"><option value="disabled">disabled — отключён</option><option value="ws-disorder">ws-disorder — по умолчанию</option><option value="ws-disorder2">ws-disorder2</option><option value="ws-fake">ws-fake</option></select><button id="youtubeApply" class="primary">Применить</button></div></div>
 <div class="settingBlock" id="ipsetBlock"><div class="settingHead"><h3>IPSet Filter</h3><span id="ipsetStatus" class="statusPill"></span></div><p>Фильтрация по IP-списку zapret: loaded — загруженный список, none — отключён, any — пустой список.</p><div class="controls"><button id="ipsetToggle">Переключить режим</button><button id="ipsetUpdate">Обновить список IPSet</button></div></div>
 <div class="settingBlock" id="fakeBlock"><div class="settingHead"><h3>Replace Active Fakes</h3></div><p>Текущие фейки: Discord UDP — <b id="fakeDiscord"></b>, GameFilter UDP — <b id="fakeGame"></b>.</p><div class="settingRow"><label for="fakeType">Тип</label><select id="fakeType"><option value="1">Discord UDP</option><option value="2">GameFilter UDP</option></select></div><div class="settingRow"><label for="fakeFile">Файл</label><select id="fakeFile"></select><button id="fakeApply" class="primary">Заменить</button></div></div>
 <div class="settingBlock" id="autoUpdateBlock"><div class="settingHead"><h3>Auto-Update Check</h3><span id="checkUpdatesStatus" class="statusPill"></span></div><label class="switchRow">Проверять обновления Flowseal при запуске стратегии<input type="checkbox" id="checkUpdates" class="switchInput"></label></div>
 </details></article>
-<article id="zapLists"><h2>Пользовательские списки</h2><p>Одна запись на строку. Изменения вступят в силу после перезапуска стратегии.</p>
+<h2 class="sectionHeading">Пользовательские списки</h2>
+<article id="zapLists"><p>Одна запись на строку. Изменения вступят в силу после перезапуска стратегии.</p>
 <div class="controls"><select id="zapListKind" aria-label="Список"><option value="domains">Домены для обработки</option><option value="exclude">Исключённые домены</option><option value="ip">Исключённые IP и подсети</option></select><button id="zapListRead">Загрузить список</button></div>
 <div id="zapListEditor" hidden><label for="zapListText">Записи списка</label><textarea id="zapListText" maxlength="262144" spellcheck="false"></textarea><button class="primary" id="zapListSave">Сохранить</button></div><p id="zapListStatus" role="status"></p></article>
-<h2 class="zapGroup">Обслуживание</h2><article id="zapTools"><h2>Обслуживание и инструменты</h2><div class="controls"><button id="hostsUpdate">Обновить Hosts File</button><button id="discordClear">Очистить кэш Discord</button><button id="zapDiag">Диагностика</button><button id="zapTests">Запустить тесты</button></div><p class="smallNote">Диагностика проверяет службы, прокси, DNS, hosts и конфликты. Тесты Flowseal запускаются в отдельном окне PowerShell и могут временно останавливать службу zapret.</p></article>
+<h2 class="sectionHeading">Обслуживание</h2><article id="zapTools"><div class="controls"><button id="hostsUpdate">Обновить Hosts File</button><button id="discordClear">Очистить кэш Discord</button><button id="zapDiag">Диагностика</button><button id="zapTests">Запустить тесты</button></div><p class="smallNote">Диагностика проверяет службы, прокси, DNS, hosts и конфликты. Тесты Flowseal запускаются в отдельном окне PowerShell и могут временно останавливать службу zapret.</p></article>
 </section>
 
 <section id="warp" hidden><h1>Cloudflare WARP</h1>
-<article><div class="line"><h2 id="warpState">Нет профиля</h2><button class="primary" id="warpPower">Подключить</button></div>
+<h2 class="sectionHeading">Подключение</h2>
+<article><div class="line"><h3 id="warpState">Нет профиля</h3><button class="primary" id="warpPower">Подключить</button></div>
 <p id="warpDesc"></p><div class="seg"><button id="warpTun">TUN</button><button id="warpProxy">Локальный прокси</button><button id="warpSysProxy">Системный прокси</button></div></article>
-<article><h2>Профиль WireGuard</h2><p>Создайте профиль через wgcf или импортируйте файл .conf. Профиль хранится на этом компьютере в зашифрованном виде.</p>
+<h2 class="sectionHeading">Профиль WireGuard</h2>
+<article><p>Создайте профиль через wgcf или импортируйте файл .conf. Профиль хранится на этом компьютере в зашифрованном виде.</p>
 <div class="controls"><button id="generate" class="primary">Создать профиль</button><button id="import">Импорт</button><button id="export">Сохранить .conf</button><button id="forget">Удалить</button></div>
 <p id="warpInfo" role="status"></p><button class="link" id="terms">Условия Cloudflare ↗</button></article></section>
 <section id="routes" hidden><h1>Раздельное туннелирование</h1>
+<h2 class="sectionHeading">Режим маршрутизации</h2>
 <article><div class="seg"><button id="off">Все через VPN</button><button id="include">Только выбранные</button><button id="exclude">Кроме выбранных</button></div><p id="routeInfo"></p>
 <div class="controls"><button id="running">Из процессов</button><button id="exe">Выбрать EXE</button></div>
 <div class="line"><select id="type" aria-label="Тип правила"><option>Имя процесса</option><option>Домен</option><option>IP или CIDR</option><option>Путь к EXE</option></select><input id="value" aria-label="Значение правила" placeholder="Например, firefox.exe"><button id="rule" class="primary">Добавить</button></div>
 <p>Правила действуют в TUN для VPN и WARP после подключения. Свои JSON и локальный прокси используют собственные настройки.</p></article>
-<article><h2 id="ruleCount">Правила</h2><div id="rules"></div></article></section>
+<h2 class="sectionHeading" id="ruleCount">Правила</h2><article><div id="rules"></div></article></section>
 <section id="settings" hidden><h1>Настройки</h1>
-<article id="startPrefs"><h2>Запуск</h2>
+<h2 class="sectionHeading">Запуск</h2>
+<article id="startPrefs">
 <label>Открывать GoRe при входе в Windows<input type="checkbox" id="login"></label>
 <label>Запускать свёрнутым в трей<input type="checkbox" id="startHidden"></label>
 <label>Сворачивать в трей при закрытии<input type="checkbox" id="hideOnClose"></label>
@@ -60,10 +66,16 @@
 <label>Запускать стратегию Zapret<input type="checkbox" id="zapAuto"></label>
 <p>VPN и WARP запускаются по отдельности. Для Zapret и TUN Windows запросит права администратора.</p>
 <button id="restart">Перезапустить от администратора</button></article>
+<h2 class="sectionHeading">Восстановление сети</h2>
 <button id="resetSwitch"><span>Сбросить Kill Switch<small>Удалить правила блокировки GoRe, если после сбоя пропал интернет</small></span><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 1-6.5 3.3M12 2 9 5l3 3"/></svg></button>
-<article id="probePrefs"><h2>Проверка задержки</h2><label class="switchRow">Всегда проверять через туннель<input id="probeTunnel" type="checkbox" class="switchInput"></label><p>Когда выключено, GoRe измеряет время TCP-подключения. Hysteria2 и TUIC в обоих режимах проверяются запросом через туннель.</p></article><article><h2>Диагностика</h2><p>Журналы операций и ошибок без ссылок, ключей и содержимого профилей. До двух файлов по 1 МБ.</p><button id="logs">Открыть папку журналов</button></article><article><h2>Обновления GoRe</h2><p id="updates">Установлена версия 0.2.11</p><p>GoRe автоматически проверяет обновления при запуске и каждые 5 минут, пока приложение запущено, в том числе в трее.</p><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
-<article><h2>Свой профиль JSON</h2><p id="profile"></p><div class="line"><button id="engine"></button><button id="json">Выбрать JSON</button><button id="custom" class="primary"></button></div></article>
-<article><h2>Режим работы</h2><p id="rights"></p><p>Локальный прокси слушает 127.0.0.1:20808. Укажите адрес в нужной программе. TUN меняет маршруты Windows.</p></article></section>
+<h2 class="sectionHeading">Проверка задержки</h2>
+<article id="probePrefs"><label class="switchRow">Всегда проверять через туннель<input id="probeTunnel" type="checkbox" class="switchInput"></label><p>Когда выключено, GoRe измеряет время TCP-подключения. Hysteria2 и TUIC в обоих режимах проверяются запросом через туннель.</p></article><h2 class="sectionHeading">Диагностика</h2>
+<article><p>Журналы операций и ошибок без ссылок, ключей и содержимого профилей. До двух файлов по 1 МБ.</p><button id="logs">Открыть папку журналов</button></article><h2 class="sectionHeading">Обновления GoRe</h2>
+<article><p id="updates">Установлена версия 0.2.12</p><p>GoRe автоматически проверяет обновления при запуске и каждые 5 минут, пока приложение запущено, в том числе в трее.</p><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
+<h2 class="sectionHeading">Свой профиль JSON</h2>
+<article><p id="profile"></p><div class="line"><button id="engine"></button><button id="json">Выбрать JSON</button><button id="custom" class="primary"></button></div></article>
+<h2 class="sectionHeading">Режим работы</h2>
+<article><p id="rights"></p><p>Локальный прокси слушает 127.0.0.1:20808. Укажите адрес в нужной программе. TUN меняет маршруты Windows.</p></article></section>
 <div id="notice" role="status" hidden></div></main>
 <dialog id="confirmDialog"><h2 id="question"></h2><p id="detail"></p><div class="line"><button id="cancel">Отмена</button><button class="primary" id="accept">Продолжить</button></div></dialog>
 <dialog id="picker"><div class="line"><h2>Запущенные процессы</h2><button id="closePicker">Закрыть</button></div><input id="search" placeholder="Поиск по имени" aria-label="Поиск по имени"><div id="matches"></div></dialog>
