@@ -388,6 +388,28 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
     }
     Ok(u.version)
 }
+#[tauri::command]
+fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, String> {
+    let error = |e: tauri::Error| e.to_string();
+    let result = match action.as_str() {
+        "state" => return window.is_maximized().map_err(error),
+        "minimize" => window.minimize(),
+        "toggle" => {
+            if window.is_maximized().map_err(error)? {
+                window.unmaximize()
+            } else {
+                window.maximize()
+            }
+        }
+        "drag" => window.start_dragging(),
+        "close" => window.close(),
+        _ => return Err("Unknown window action".into()),
+    }
+    .map_err(error);
+    diag::result(&format!("window.{action}"), &result);
+    result?;
+    Ok(window.is_maximized().unwrap_or(false))
+}
 fn main() {
     if !startup::boot() {
         return;
@@ -410,6 +432,7 @@ fn main() {
             update,
             flow::flow,
             startup::processes,
+            window_control,
             diag::ui_event
         ])
         .build(tauri::generate_context!())
