@@ -11,7 +11,10 @@ use windows_sys::Win32::{
     Foundation::*,
     System::{
         JobObjects::*,
-        Registry::{RegSetKeyValueW, HKEY_LOCAL_MACHINE, REG_SZ},
+        Registry::{
+            RegCloseKey, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+            HKEY, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RRF_RT_REG_SZ,
+        },
         Services::*,
         Threading::*,
     },
@@ -94,13 +97,164 @@ pub fn stop_wait() -> Res<()> {
     }
     Err("Служба zapret не остановилась. Обновление отменено.".into())
 }
-pub fn service_binary() -> Option<String> {
+pub fn service_state_named(name: &str) -> Option<u32> {
     unsafe {
         let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
         if manager.is_null() {
             return None;
         }
-        let service = OpenServiceW(manager, wide("zapret").as_ptr(), SERVICE_QUERY_CONFIG);
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_QUERY_STATUS);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return None;
+        }
+        let mut info: SERVICE_STATUS = zeroed();
+        let ok = QueryServiceStatus(service, &mut info);
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            None
+        } else {
+            Some(info.dwCurrentState)
+        }
+    }
+}
+pub fn service_strategy() -> Option<String> {
+    unsafe {
+        let key = wide(r"System\CurrentControlSet\Services\zapret");
+        let value = wide("zapret-discord-youtube");
+        let mut buffer = [0u16; 256];
+        let mut len = (buffer.len() * 2) as u32;
+        if RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_SZ,
+            null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut len,
+        ) != 0
+        {
+            return None;
+        }
+        let chars = (len as usize / 2).saturating_sub(1).min(buffer.len());
+        Some(String::from_utf16_lossy(&buffer[..chars]))
+    }
+}
+pub fn service_names_lower() -> Vec<String> {
+    let mut names = Vec::new();
+    unsafe {
+        let mut key: HKEY = null_mut();
+        let sub = wide(r"SYSTEM\CurrentControlSet\Services");
+        if RegOpenKeyExW(HKEY_LOCAL_MACHINE, sub.as_ptr(), 0, KEY_READ, &mut key) != 0 {
+            return names;
+        }
+        let mut index = 0u32;
+        loop {
+            let mut buffer = [0u16; 256];
+            let mut len = buffer.len() as u32;
+            let err = RegEnumKeyExW(
+                key,
+                index,
+                buffer.as_mut_ptr(),
+                &mut len,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                null_mut(),
+            );
+            if err != 0 {
+                break;
+            }
+            names.push(String::from_utf16_lossy(&buffer[..len as usize]).to_ascii_lowercase());
+            index += 1;
+        }
+        RegCloseKey(key);
+    }
+    names
+}
+pub fn processes_lower() -> Vec<String> {
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if h == INVALID_HANDLE_VALUE {
+            return vec![];
+        }
+        let mut e: PROCESSENTRY32W = zeroed();
+        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut ok = Process32FirstW(h, &mut e);
+        let mut names = vec![];
+        while ok != 0 {
+            names.push(
+                String::from_utf16_lossy(&e.szExeFile)
+                    .trim_end_matches('\0')
+                    .to_ascii_lowercase(),
+            );
+            ok = Process32NextW(h, &mut e);
+        }
+        CloseHandle(h);
+        names
+    }
+}
+pub fn remove_service(name: &str) -> Res<()> {
+    let Some(state) = service_state_named(name) else {
+        return Ok(());
+    };
+    if state > 1 {
+        unsafe {
+            let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+            if manager.is_null() {
+                return Err(format!("Не удалось открыть службу {name}"));
+            }
+            let service = OpenServiceW(
+                manager,
+                wide(name).as_ptr(),
+                SERVICE_STOP | SERVICE_QUERY_STATUS,
+            );
+            if !service.is_null() {
+                let mut info: SERVICE_STATUS = zeroed();
+                ControlService(service, SERVICE_CONTROL_STOP, &mut info);
+                CloseServiceHandle(service);
+            }
+            CloseServiceHandle(manager);
+        }
+        for _ in 0..60 {
+            match service_state_named(name) {
+                None | Some(0) | Some(1) => break,
+                _ => std::thread::sleep(std::time::Duration::from_millis(100)),
+            }
+        }
+        if service_state_named(name).is_some_and(|s| s > 1) {
+            return Err(format!("Служба {name} не остановилась"));
+        }
+    }
+    unsafe {
+        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return Err(format!("Не удалось удалить службу {name}"));
+        }
+        let service = OpenServiceW(manager, wide(name).as_ptr(), 0x00010000);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return Ok(());
+        }
+        let ok = DeleteService(service);
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            Err(format!("Не удалось удалить службу {name}"))
+        } else {
+            Ok(())
+        }
+    }
+}
+pub fn service_binary_named(name: &str) -> Option<String> {
+    unsafe {
+        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return None;
+        }
+        let service = OpenServiceW(manager, wide(name).as_ptr(), SERVICE_QUERY_CONFIG);
         if service.is_null() {
             CloseServiceHandle(manager);
             return None;
@@ -139,6 +293,9 @@ pub fn service_binary() -> Option<String> {
         )))
     }
 }
+pub fn service_binary() -> Option<String> {
+    service_binary_named("zapret")
+}
 fn service_is_ours(binary: &str, dir: &Path) -> bool {
     let binary = binary.replace('/', "\\").to_ascii_lowercase();
     let binary = binary.trim_start_matches('"');
@@ -148,8 +305,11 @@ fn service_is_ours(binary: &str, dir: &Path) -> bool {
     }
     binary.starts_with(&format!("{}\\bin\\winws2.exe", dir))
 }
-pub fn service_ours() -> bool {
+pub fn service_owned() -> bool {
     service_binary().is_some_and(|binary| service_is_ours(&binary, &crate::flow::path()))
+}
+pub fn service_ours() -> bool {
+    service_owned()
 }
 fn install_service(command: &str, strategy: &str) -> Res<()> {
     unsafe {
@@ -475,28 +635,7 @@ mod tests {
     }
 }
 pub fn external() -> bool {
-    unsafe {
-        use windows_sys::Win32::System::Diagnostics::ToolHelp::*;
-        let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if h == INVALID_HANDLE_VALUE {
-            return true;
-        }
-        let mut e: PROCESSENTRY32W = zeroed();
-        e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
-        let mut ok = Process32FirstW(h, &mut e);
-        let mut found = false;
-        while ok != 0 {
-            let name = String::from_utf16_lossy(&e.szExeFile);
-            if matches!(
-                name.trim_end_matches('\0').to_lowercase().as_str(),
-                "winws.exe" | "winws2.exe"
-            ) {
-                found = true;
-                break;
-            }
-            ok = Process32NextW(h, &mut e);
-        }
-        CloseHandle(h);
-        found
-    }
+    processes_lower()
+        .iter()
+        .any(|n| matches!(n.as_str(), "winws.exe" | "winws2.exe"))
 }

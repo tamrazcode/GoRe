@@ -1,7 +1,37 @@
 'use strict';
 const prefsMap={startHidden:"start_hidden",hideOnClose:"hide_on_close",admin:'admin',vpn:'vpn',warpAuto:'warp',zapAuto:'zap'};
 const labels={process_name:'Процесс',process_path:'Программа',domain_suffix:'Домен',ip_cidr:'Сеть'};
+function renderZapSettings(){
+ const z=db.zapSettings||{},g=z.game||{};
+ $('gameMode').value=g.mode||'disabled';$('gameTcp').value=g.tcp||'1024-65535';$('gameUdp').value=g.udp||'1024-65535';
+ $('youtubeWs').value=z.youtubeWs||'ws-disorder';
+ $('checkUpdates').checked=!!z.autoUpdate;
+ const gm=g.mode||'disabled';
+ $('gameStatus').textContent=gm==='disabled'?'Отключён':'Включён: '+(gm==='all'?'TCP и UDP':gm.toUpperCase());
+ $('youtubeStatus').textContent=z.youtubeWs||'ws-disorder';
+ const ip=z.ipset||'any';
+ $('ipsetStatus').textContent=({loaded:'loaded — список загружен',none:'none — отключён',any:'any — без списка'})[ip]||ip;
+ $('ipsetToggle').textContent=ip==='loaded'?'Переключить в none':ip==='none'?'Переключить в any':'Переключить в loaded';
+ $('checkUpdatesStatus').textContent=z.autoUpdate?'включён':'отключён';
+ const f=z.fakes||{};
+ $('fakeDiscord').textContent=f.discord||'(not found)';$('fakeGame').textContent=f.game||'(not found)';
+ const sel=$('fakeFile'),cur=sel.value,files=f.files||[];
+ const options=files.map(x=>new Option(x,x));
+ if(!options.length)options.push(new Option('Нет .bin файлов',''));
+ sel.replaceChildren(...options);
+ if(files.includes(cur))sel.value=cur;else if(files.length)sel.value=files[0];else sel.value='';
+ const flow=!!db.flowVersion,admin=!!db.admin;
+ const ids=['gameMode','gameTcp','gameUdp','gameApply','youtubeWs','youtubeApply','ipsetToggle','ipsetUpdate','fakeType','fakeFile','checkUpdates','hostsUpdate','zapDiag','zapTests','discordClear'];
+ for(const id of ids)$(id).disabled=!flow;
+ $('fakeApply').disabled=!flow||!files.length;
+ $('zapReinstall').disabled=!flow||!admin||!db.strategy;
+ $('zapRemove').disabled=!flow||!admin;
+ $('zapSettingsHint').textContent=flow?'Изменения применяются к службе zapret.':'Сначала установите Flowseal.';
+ const svc=live?.service,active=live?.zap;
+ $('zapServiceInfo').textContent=svc===4?(active?'Служба zapret работает с вашей стратегией.':'Служба zapret работает с внешней или другой стратегией.'):(svc===1||svc===2||svc===3)?(svc===1?'Служба zapret установлена и остановлена.':'Служба zapret меняет состояние.'):'Служба zapret не установлена.';
+}
 function renderExtra(){
+ renderZapSettings();
  const p=db.prefs||{rules:[]};
  $('login').checked=!!db.login;for(const [id,key] of Object.entries(prefsMap))$(id).checked=!!p[key];
  $('restart').hidden=db.admin;
@@ -15,6 +45,25 @@ function renderExtra(){
  });
  $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun);
  $('export').hidden=$('forget').hidden=!db.hasWarp;$('generate').textContent=db.hasWarp?'Создать заново':'Создать профиль';
+}
+function initializeZapExtras(){
+ $('zapDialogClose').onclick=()=>$('zapDialog').close();
+ $('gameApply').onclick=()=>zapAct('game',{mode:$('gameMode').value,tcp:$('gameTcp').value,udp:$('gameUdp').value});
+ $('youtubeApply').onclick=()=>zapAct('youtube',{mode:$('youtubeWs').value});
+ $('ipsetToggle').onclick=()=>ask('Переключить IPSet Filter?','Файл списка ipset-all.txt будет переключён между режимами loaded / none / any.',()=>zapAct('ipsetToggle'));
+ $('ipsetUpdate').onclick=()=>ask('Обновить список IPSet?','Список будет скачан из репозитория Flowseal; фильтр переключится в режим loaded.',()=>zapAct('ipsetUpdate'));
+ $('checkUpdates').onchange=()=>zapAct('checkUpdates');
+ $('fakeApply').onclick=()=>{
+  if(!$('fakeFile').value)return note('Нет доступных .bin файлов');
+  ask('Заменить активный фейк?','Файл '+$('fakeFile').value+' заменит выбранный активный фейк. При запущенной службе она перезапустится.',()=>zapAct('fakeReplace',{kind:$('fakeType').value,file:$('fakeFile').value}));
+ };
+ $('hostsUpdate').onclick=()=>zapAct('hostsUpdate');
+ $('discordClear').onclick=()=>ask('Очистить кэш Discord?','Discord будет закрыт, а папки Cache, Code Cache и GPUCache удалены.',()=>zapAct('discordClear'));
+ $('zapDiag').onclick=()=>zapAct('diag');
+ $('zapTests').onclick=()=>ask('Запустить тесты Flowseal?','Откроется окно PowerShell с интерактивными тестами. Они могут временно останавливать службу zapret.',()=>zapAct('runTests'));
+ $('zapReinstall').onclick=()=>ask('Переустановить службу zapret?','Служба будет пересоздана с выбранной стратегией: '+db.strategy,()=>zapAct('reinstallService'));
+ $('zapRemove').onclick=()=>ask('Удалить службу zapret?','Служба zapret, процессы winws и WinDivert будут остановлены и удалены.',()=>zapAct('removeService'));
+ $('zapServiceStatus').onclick=()=>zapAct('serviceStatus');
 }
 function paintWarp(){
  $('warpPower').disabled=!db.hasWarp||!!live.vpn&&!live.warp;
@@ -38,9 +87,10 @@ async function boot(){
  if(db.resume&&db.resume!=='startup')return;
  if(db.prefs?.vpn&&db.rows.length&&(!db.tun||db.admin))await act('on');
  else if(db.prefs?.warp&&db.hasWarp&&(!db.warpTun||db.admin))await act('warpOn');
- if(first)await first;if(db.flowExists&&!flowBusy)await autoZap()
+ if(first)await first;if(db.flowExists&&db.zapSettings?.autoUpdate&&!flowBusy)checkFlow('check');if(db.flowExists&&!flowBusy)await autoZap()
 }
 function initializeExtras(){
+ initializeZapExtras();
  $('login').onchange=()=>act('login',$('login').checked?'yes':'no');
  for(const [id,key] of Object.entries(prefsMap))$(id).onchange=()=>act('pref',key,+$(id).checked);
  $('restart').onclick=()=>ask('Перезапустить GoRe?','Текущие подключения GoRe остановятся. Windows запросит права администратора.',()=>act('elevate','admin'));

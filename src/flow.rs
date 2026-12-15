@@ -75,11 +75,17 @@ fn valid_port_range(raw: &str) -> bool {
     if raw.is_empty() || raw.len() > 256 {
         return false;
     }
+    let digits = |s: &str| {
+        !s.is_empty()
+            && s.len() <= 5
+            && !s.starts_with('0')
+            && s.bytes().all(|b| b.is_ascii_digit())
+    };
     raw.split(',').all(|part| {
         let mut it = part.split('-');
         let first = it.next().unwrap_or("");
         let second = it.next();
-        if it.next().is_some() {
+        if it.next().is_some() || !digits(first) {
             return false;
         }
         let Ok(start) = first.parse::<u32>() else {
@@ -90,17 +96,23 @@ fn valid_port_range(raw: &str) -> bool {
         }
         match second {
             None => true,
-            Some(end) => end
-                .parse::<u32>()
-                .map(|end| end >= start && end <= 65535)
-                .unwrap_or(false),
+            Some(end) => {
+                digits(end)
+                    && end
+                        .parse::<u32>()
+                        .map(|end| end >= start && end <= 65535)
+                        .unwrap_or(false)
+            }
         }
     })
 }
-fn game_filter(dir: &Path) -> (String, String) {
-    let none = || "12".to_string();
+pub fn game_filter_status(dir: &Path) -> (String, String, String) {
     let Ok(text) = fs::read_to_string(dir.join("utils").join("game_filter.enabled")) else {
-        return (none(), none());
+        return (
+            "disabled".into(),
+            "1024-65535".into(),
+            "1024-65535".into(),
+        );
     };
     let mut mode = String::new();
     let mut tcp_range = "1024-65535".to_string();
@@ -136,15 +148,39 @@ fn game_filter(dir: &Path) -> (String, String) {
     if valid_port_range(&udp_candidate) {
         udp_range = udp_candidate;
     }
-    match mode.to_ascii_lowercase().as_str() {
-        "all" => (tcp_range.clone(), udp_range),
+    let mode = match mode.to_ascii_lowercase().as_str() {
+        "all" => "all",
+        "tcp" => "tcp",
+        "udp" => "udp",
+        _ => "disabled",
+    };
+    (mode.into(), tcp_range, udp_range)
+}
+pub fn save_game_filter(dir: &Path, mode: &str, tcp: &str, udp: &str) -> Res<()> {
+    if !matches!(mode, "disabled" | "all" | "tcp" | "udp") {
+        return Err("Неверный режим Game Filter".into());
+    }
+    let clean = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let (tcp, udp) = (clean(tcp), clean(udp));
+    if !valid_port_range(&tcp) || !valid_port_range(&udp) {
+        return Err("Неверные порты: пример 1024-65535 или 80,443,8000-9000".into());
+    }
+    let path = dir.join("utils").join("game_filter.enabled");
+    fs::create_dir_all(path.parent().unwrap()).map_err(io)?;
+    fs::write(&path, format!("mode={mode}\r\ntcp={tcp}\r\nudp={udp}\r\n")).map_err(io)
+}
+fn game_filter(dir: &Path) -> (String, String) {
+    let none = || "12".to_string();
+    let (mode, tcp_range, udp_range) = game_filter_status(dir);
+    match mode.as_str() {
+        "all" => (tcp_range, udp_range),
         "tcp" => (tcp_range, none()),
         "udp" => (none(), udp_range),
         _ => (none(), none()),
     }
 }
-fn youtube_ws(dir: &Path) -> (String, String) {
-    let mode = match fs::read_to_string(dir.join("utils").join("youtube_ws.enabled")) {
+pub fn youtube_ws_status(dir: &Path) -> String {
+    match fs::read_to_string(dir.join("utils").join("youtube_ws.enabled")) {
         Ok(text) => {
             let mut found = String::new();
             for line in text.lines() {
@@ -159,14 +195,31 @@ fn youtube_ws(dir: &Path) -> (String, String) {
                     }
                 }
             }
-            if found.is_empty() {
-                "disabled".into()
-            } else {
+            if matches!(
+                found.as_str(),
+                "disabled" | "ws-fake" | "ws-disorder" | "ws-disorder2"
+            ) {
                 found
+            } else {
+                "disabled".into()
             }
         }
         Err(_) => "ws-disorder".into(),
-    };
+    }
+}
+pub fn save_youtube_ws(dir: &Path, mode: &str) -> Res<()> {
+    if !matches!(
+        mode,
+        "disabled" | "ws-fake" | "ws-disorder" | "ws-disorder2"
+    ) {
+        return Err("Неверный режим YouTube WS".into());
+    }
+    let path = dir.join("utils").join("youtube_ws.enabled");
+    fs::create_dir_all(path.parent().unwrap()).map_err(io)?;
+    fs::write(&path, format!("mode={mode}\r\n")).map_err(io)
+}
+fn youtube_ws(dir: &Path) -> (String, String) {
+    let mode = youtube_ws_status(dir);
     let actions = match mode.as_str() {
         "ws-fake" => "--lua-desync=fake:blob=gz:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5 --lua-desync=multidisorder:pos=1,midsld:ip_id=zero",
         "ws-disorder2" => "--lua-desync=multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero",
@@ -461,7 +514,7 @@ async fn flow_inner(app: tauri::AppHandle, mode: String) -> Res<Value> {
     let dest = path();
     let current = local(&dest);
     let client = reqwest::Client::builder()
-        .user_agent("GoRe/0.2.6")
+        .user_agent("GoRe/0.2.7")
         .https_only(true)
         .timeout(Duration::from_secs(45))
         .build()
@@ -570,6 +623,29 @@ start "zapret: %~n0" /min "%BIN%winws2.exe" --wf-tcp-out=80,%GameFilterTCP% --wf
         fs::write(dir.join("bin/winws.exe"), b"").unwrap();
         assert!(service_command(dir, "general (broken).bat").is_err());
         assert!(service_command(dir, "../general.bat").is_err());
+    }
+    #[test]
+    fn service_settings_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        assert_eq!(
+            game_filter_status(dir),
+            ("disabled".into(), "1024-65535".into(), "1024-65535".into())
+        );
+        save_game_filter(dir, "all", "80, 443, 8000-9000", "443-500").unwrap();
+        assert_eq!(
+            game_filter_status(dir),
+            ("all".into(), "80,443,8000-9000".into(), "443-500".into())
+        );
+        save_game_filter(dir, "tcp", "1024-65535", "12").unwrap();
+        assert_eq!(game_filter(dir), ("1024-65535".into(), "12".into()));
+        assert!(save_game_filter(dir, "bogus", "80", "80").is_err());
+        assert!(save_game_filter(dir, "all", "0", "80").is_err());
+        assert!(save_game_filter(dir, "all", "90-80", "80").is_err());
+        assert_eq!(youtube_ws_status(dir), "ws-disorder");
+        save_youtube_ws(dir, "ws-fake").unwrap();
+        assert_eq!(youtube_ws_status(dir), "ws-fake");
+        assert!(save_youtube_ws(dir, "bogus").is_err());
     }
     #[test]
     fn installed_strategies() {

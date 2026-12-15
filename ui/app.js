@@ -38,7 +38,8 @@ function render(){
  });
  if(manual.length)groups.push({title:'Добавленные вручную',rows:manual});
  groups.forEach(g=>{
-  list.append(el('div',g.title,'groupTitle'));
+  const card=el('div','','groupCard');
+  card.append(el('div',g.title,'groupTitle'));
   g.rows.forEach(([x,i])=>{
    const row=el('div','','row'+(db.selected===i?' sel':''));
    const b=el('button','','server'),label=el('span',x.label);
@@ -47,8 +48,9 @@ function render(){
    b.append(el('b',db.selected===i?'✓':x.kind.slice(0,2).toUpperCase()),label);
    b.onclick=()=>act('select','',i);b.title=x.name||x.label;row.append(b);
    if(x.sub){const sub=el('button','Подписка','small');sub.title='Удалить подписку';sub.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(sub)}
-   const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);list.append(row);
+   const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);card.append(row);
   });
+  list.append(card);
  });
  $('strategy').replaceChildren(...db.files.map(x=>new Option(x.slice(0,-4),x)));$('strategy').value=db.strategy;
  $('folder').textContent=db.folder;
@@ -77,6 +79,30 @@ function paint(){
  $('custom').textContent=s.vpn?'Отключить VPN':'Запустить JSON';$('custom').disabled=!s.vpn&&!db.custom;
 }
 async function refresh(){db=await call('read');live=await call('status');render()}
+async function zapAct(action,payload={}){
+ if(busy){note('Дождитесь завершения операции');return}
+ busy=true;
+ try{
+  const res=await call('zap',{action,payload});
+  await refresh();
+  if(res?.dialog)showZapDialog(res.dialog);
+  if(res?.message)note(res.message);
+ }catch(e){if(db)await refresh();note(String(e))}
+ finally{busy=false}
+}
+function showZapDialog(d){
+ const dialog=$('zapDialog');
+ if(dialog.open)dialog.close();
+ $('zapDialogTitle').textContent=d.title||'';
+ const body=$('zapDialogBody');body.replaceChildren();
+ (d.lines||[]).forEach(x=>body.append(el('div',typeof x==='string'?x:(x.text||''),'diagnosticLine '+(typeof x==='string'?'info':(x.level||'info')))));
+ const extra=$('zapDialogExtra');
+ if(d.conflicts&&d.conflicts.length){
+  extra.hidden=false;extra.textContent='Удалить конфликтующие службы';
+  extra.onclick=()=>{dialog.close();ask('Удалить конфликтующие службы?',d.conflicts.join(', '),()=>zapAct('cleanConflicts'))};
+ }else extra.hidden=true;
+ dialog.showModal();
+}
 async function act(op,arg='',i=0){
  if(busy){note('Дождитесь завершения операции');render();return}busy=true;$('add').textContent=['add','reload'].includes(op)?'Загрузка…':'＋ Добавить';
  try{const msg=await call('change',{op,arg,i});if(op==='add')$('input').value='';await refresh();note(msg);return true}

@@ -8,6 +8,7 @@ mod startup;
 mod store;
 mod warp;
 mod win;
+mod zap;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use store::Db;
@@ -40,6 +41,7 @@ async fn read() -> Res<Value> {
     v["flowVersion"] = json!(installed);
     v["flowExists"] = json!(flow::path().exists());
     v["files"] = json!(files);
+    v["zapSettings"] = zap::settings();
     v["login"] = json!(startup::enabled());
     v["resume"] = json!(if std::env::args().nth(1).as_deref() == Some("--resume") {
         std::env::args().nth(2).unwrap_or_default()
@@ -443,6 +445,7 @@ fn main() {
             change,
             update,
             flow::flow,
+            zap::zap,
             startup::processes,
             window_control,clipboard::clipboard_text,tray::tray_show,tray::tray_update,
             diag::ui_event
