@@ -25,9 +25,63 @@ impl Drop for Slot {
     }
 }
 
-pub async fn measure(profile: Value) -> Res<u64> {
-    let _slot = Slot::acquire()?;
-    measure_at(profile, ENDPOINT, false).await
+#[derive(serde::Serialize)]
+pub struct Measurement {
+    ms: u64,
+    method: &'static str,
+}
+
+fn use_tunnel(profile: &Value, through_tunnel: bool) -> bool {
+    through_tunnel || matches!(profile["type"].as_str(), Some("hysteria2" | "tuic"))
+}
+
+pub async fn measure(profile: Value, through_tunnel: bool) -> Res<Measurement> {
+    let slot = Slot::acquire()?;
+    if use_tunnel(&profile, through_tunnel) {
+        let _slot = slot;
+        let ms = measure_at(profile, ENDPOINT, false).await?;
+        return Ok(Measurement {
+            ms,
+            method: "tunnel",
+        });
+    }
+    let host = profile["server"]
+        .as_str()
+        .ok_or("Не указан сервер")?
+        .to_owned();
+    let port = profile["server_port"]
+        .as_u64()
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|&port| port != 0)
+        .ok_or("Некорректный порт")?;
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .name("gore-tcp-probe".into())
+        .spawn(move || {
+            let _slot = slot;
+            let _ = send.send(tcp(&host, port));
+        })
+        .map_err(|_| "Не удалось запустить проверку")?;
+    let ms =
+        tauri::async_runtime::spawn_blocking(move || receive.recv_timeout(Duration::from_secs(7)))
+            .await
+            .map_err(|_| "Не удалось выполнить проверку")?
+            .map_err(|_| "Время проверки TCP истекло")??;
+    Ok(Measurement { ms, method: "tcp" })
+}
+
+fn tcp(host: &str, port: u16) -> Res<u64> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    let addresses = (host, port)
+        .to_socket_addrs()
+        .map_err(|_| "Не удалось определить адрес сервера")?;
+    for address in addresses.take(3) {
+        let start = Instant::now();
+        if TcpStream::connect_timeout(&address, Duration::from_secs(2)).is_ok() {
+            return Ok(start.elapsed().as_millis() as u64);
+        }
+    }
+    Err("Сервер не ответил по TCP".into())
 }
 
 async fn measure_at(profile: Value, endpoint: &str, test: bool) -> Res<u64> {
@@ -68,6 +122,20 @@ mod tests {
         net::{TcpListener, UdpSocket},
         process::{Command, Stdio},
     };
+
+    #[test]
+    fn fast_mode_checks_tcp_and_keeps_quic_measurements() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let profile = json!({"type":"vless","server":"127.0.0.1","server_port":listener.local_addr().unwrap().port()});
+        assert!(!use_tunnel(&profile, false));
+        assert!(use_tunnel(&profile, true));
+        for kind in ["hysteria2", "tuic"] {
+            assert!(use_tunnel(&json!({"type":kind}), false));
+        }
+        let result = tauri::async_runtime::block_on(measure(profile, false)).unwrap();
+        assert_eq!(result.method, "tcp");
+        assert!(listener.accept().is_ok());
+    }
 
     #[test]
     fn checks_real_quic_tunnels() {

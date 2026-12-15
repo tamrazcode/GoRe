@@ -327,6 +327,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
                 }
             }
             "zap" => d.prefs.zap = i != 0,
+            "probe_through_tunnel" => d.prefs.probe_through_tunnel = i != 0,
             _ => return Err("Неизвестный параметр".into()),
         },
         "routeMode" if matches!(arg.as_str(), "off" | "include" | "exclude") => d.prefs.mode = arg,
@@ -501,14 +502,14 @@ fn window_control(window: tauri::WebviewWindow, action: String) -> Result<bool, 
     Ok(window.is_maximized().unwrap_or(false))
 }
 #[tauri::command]
-async fn probe_server(index: usize) -> Res<u64> {
-    let profile = {
+async fn probe_server(index: usize) -> Res<probe::Measurement> {
+    let (profile, through_tunnel) = {
         let _guard = LOCK.lock().unwrap();
         let db = Db::read()?;
         let entry = db.items.get(index).ok_or("Выберите сервер")?;
-        links::parse(&entry.link).ok_or("Профиль не поддерживается")?.1
+        (links::parse(&entry.link).ok_or("Профиль не поддерживается")?.1, db.prefs.probe_through_tunnel)
     };
-    let result = probe::measure(profile).await;
+    let result = probe::measure(profile, through_tunnel).await;
     diag::result("probeServer", &result);
     result
 }

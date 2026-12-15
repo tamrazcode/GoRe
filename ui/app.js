@@ -46,7 +46,7 @@ function render(){
   const targets=[];
   if(g.rows[0][0].group!=null){
    const check=el('button','','groupProbe');
-   check.title='Проверить задержку через туннели подписки';
+   check.title='Проверить задержку серверов подписки';
    check.setAttribute('aria-label','Проверить задержку серверов подписки');
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');
    icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
@@ -187,7 +187,7 @@ initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidde
 
 $('probe').onclick=async()=>{
  const button=$('probe');button.disabled=true;
- try{const result=await call('probe_server',{index:db.selected});note('Запрос через туннель: '+result+' мс')}
+ try{const result=await call('probe_server',{index:db.selected});note(probeLabel(result)+': '+result.ms+' мс')}
  catch(error){note(error)}finally{button.disabled=false}
 };
 let loadedZapList=null;
@@ -213,6 +213,7 @@ $('qrImport').onclick=async()=>{
  catch(error){note(error)}finally{button.disabled=false}
 };
 
+function probeLabel(result){return result.method==='tcp'?'Подключение по TCP':'HTTPS-запрос через туннель'}
 async function probeSubscription(card,button,targets){
  button.disabled=true;
  let cursor=0;
@@ -221,8 +222,8 @@ async function probeSubscription(card,button,targets){
   while(card.isConnected && cursor<targets.length){
    const {index,result}=targets[cursor++];
    try{
-    const ms=await call('probe_server',{index});
-    result.textContent=ms+' мс';result.title='Время запроса через туннель';
+    const measurement=await call('probe_server',{index});
+    result.textContent=measurement.ms+' мс';result.title=probeLabel(measurement);
    }catch(error){
     const reason=String(error);
     result.textContent='Нет ответа';result.title=reason;

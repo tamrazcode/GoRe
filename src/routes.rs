@@ -7,6 +7,7 @@ pub struct Prefs {
     pub admin: bool,pub start_hidden:bool,pub hide_on_close:bool,
     pub system_proxy:bool,
     pub warp_system_proxy:bool,
+    pub probe_through_tunnel: bool,
     pub vpn: bool,
     pub zap: bool,
     pub warp: bool,
@@ -14,7 +15,7 @@ pub struct Prefs {
     pub rules: Vec<Rule>,
 }
 impl Default for Prefs{
-fn default()->Self{Self{admin:false,start_hidden:false,hide_on_close:true,system_proxy:false,warp_system_proxy:false,vpn:false,zap:false,warp:false,mode:String::new(),rules:vec![]}}
+fn default()->Self{Self{admin:false,start_hidden:false,hide_on_close:true,system_proxy:false,warp_system_proxy:false,probe_through_tunnel:false,vpn:false,zap:false,warp:false,mode:String::new(),rules:vec![]}}
 }
 #[derive(Clone, Serialize, Deserialize, PartialEq)]
 pub struct Rule {
