@@ -23,12 +23,25 @@ fn item(app:&AppHandle,id:&str,label:&str,enabled:bool)->tauri::Result<MenuItem<
 fn title(name:&str)->String{
  name.chars().filter(|c|!c.is_control()).take(48).collect::<String>().replace('&',"&&")
 }
+fn tint_tray(rgba:&mut [u8],active:bool){
+ if active{return}
+ const BG:[f32;3]=[198.0,246.0,91.0];
+ const FG:[f32;3]=[20.0,21.0,25.0];
+ const OFF_BG:[f32;3]=[21.0,24.0,21.0];
+ const OFF_FG:[f32;3]=[255.0,255.0,255.0];
+ let d=[FG[0]-BG[0],FG[1]-BG[1],FG[2]-BG[2]];
+ let len=d[0]*d[0]+d[1]*d[1]+d[2]*d[2];
+ for p in rgba.chunks_exact_mut(4){
+  if p[3]==0{continue}
+  let v=[p[0] as f32,p[1] as f32,p[2] as f32];
+  let t=(((v[0]-BG[0])*d[0]+(v[1]-BG[1])*d[1]+(v[2]-BG[2])*d[2])/len).clamp(0.0,1.0);
+  for i in 0..3{p[i]=(OFF_BG[i]*(1.0-t)+OFF_FG[i]*t).round() as u8}
+ }
+}
 fn icon(app:&AppHandle,active:bool)->Option<Image<'static>>{
  let base=app.default_window_icon()?;
  let mut pixels=base.rgba().to_vec();
- if !active{for p in pixels.chunks_exact_mut(4){
- if p[1]>100{p[..3].copy_from_slice(&[162,170,165])}
- }}
+ tint_tray(&mut pixels,active);
  Some(Image::new_owned(pixels,base.width(),base.height()))
 }
 fn dispatch(app:&AppHandle,id:&str){
@@ -106,9 +119,20 @@ fn update(app:&AppHandle,v:View)->tauri::Result<()>{
  menu.append(&item(app,"exit","Выход",true)?)?;
  tray.set_menu(Some(menu))?;
  tray.set_tooltip(Some(format!("GoRe · {info}")))?;
- tray.set_icon(icon(app,v.vpn||zap))?;
+ tray.set_icon(icon(app,v.vpn))?;
  Ok(())
 }
 #[test]
 fn labels(){assert_eq!(title("A&B\nC"),"A&&BC");assert_eq!(title(&"я".repeat(90)).chars().count(),48);}
+#[test]
+fn tray_icon_colors(){
+ let mut off=[198,246,91,255,20,21,25,255];
+ tint_tray(&mut off,false);
+ assert_eq!(&off[0..3],&[21,24,21]);
+ assert_eq!(off[3],255);
+ assert_eq!(&off[4..7],&[255,255,255]);
+ let mut on=[198,246,91,255];
+ tint_tray(&mut on,true);
+ assert_eq!(&on[0..3],&[198,246,91]);
+}
 

@@ -29,15 +29,26 @@ function render(){
  if(!db.rows.length){
  const empty=el('div','','empty');empty.append(document.querySelector('[data-page="1"] svg').cloneNode(true),el('h3','Добавьте первый сервер'),el('p','VLESS, Trojan, Shadowsocks, Hysteria2 или HTTPS-подписка'));list.append(empty)
  }
+ const groups=[],byGroup=new Map(),manual=[];
  db.rows.forEach((x,i)=>{
- const row=el('div','','row'+(db.selected===i?' sel':''));
- const b=el('button','','server'),label=el('span',x.label);
- if(x.flag){const f=el('img','','flag');f.src='flags/'+x.flag.toLowerCase()+'.svg';f.alt=x.flag;f.title=x.flag;f.width=20;f.height=15;label.prepend(f,' ')}
- label.append(el('small',[x.kind.toUpperCase(),x.transport?.toUpperCase(),x.tls,x.sub].filter(Boolean).join('  ·  ')));
- b.append(el('b',db.selected===i?'✓':x.kind.slice(0,2).toUpperCase()),label);
- b.onclick=()=>act('select','',i);b.title=x.name||x.label;row.append(b);
- if(x.sub){const g=el('button','Подписка','small');g.title='Удалить подписку';g.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(g)}
- const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);list.append(row)
+  if(x.group==null){manual.push([x,i]);return}
+  let g=byGroup.get(x.group);
+  if(!g){g={title:'Подписка'+(x.sub?' · '+x.sub:''),rows:[]};byGroup.set(x.group,g);groups.push(g)}
+  g.rows.push([x,i]);
+ });
+ if(manual.length)groups.push({title:'Добавленные вручную',rows:manual});
+ groups.forEach(g=>{
+  list.append(el('div',g.title,'groupTitle'));
+  g.rows.forEach(([x,i])=>{
+   const row=el('div','','row'+(db.selected===i?' sel':''));
+   const b=el('button','','server'),label=el('span',x.label);
+   if(x.flag){const f=el('img','','flag');f.src='flags/'+x.flag.toLowerCase()+'.svg';f.alt=x.flag;f.title=x.flag;f.width=20;f.height=15;label.prepend(f,' ')}
+   label.append(el('small',[x.kind.toUpperCase(),x.transport?.toUpperCase(),x.tls].filter(Boolean).join('  ·  ')));
+   b.append(el('b',db.selected===i?'✓':x.kind.slice(0,2).toUpperCase()),label);
+   b.onclick=()=>act('select','',i);b.title=x.name||x.label;row.append(b);
+   if(x.sub){const sub=el('button','Подписка','small');sub.title='Удалить подписку';sub.onclick=()=>ask('Удалить подписку?',x.sub+' и все её серверы будут удалены из GoRe.',()=>act('group','',i));row.append(sub)}
+   const rm=el('button','×','small');rm.title='Удалить сервер';rm.onclick=()=>ask('Удалить сервер?',x.label,()=>act('remove','',i));row.append(rm);list.append(row);
+  });
  });
  $('strategy').replaceChildren(...db.files.map(x=>new Option(x.slice(0,-4),x)));$('strategy').value=db.strategy;
  $('folder').textContent=db.folder;

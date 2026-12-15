@@ -2,6 +2,7 @@ use crate::{links, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     ptr::{null, null_mut},
 };
@@ -165,10 +166,12 @@ impl Db {
             .map_err(|_| "Не удалось сохранить профили".into())
     }
     pub fn view(&self) -> Value {
+        let mut groups: HashMap<String, usize> = HashMap::new();
         let rows=self.items.iter().map(|e|{
 let (name,o)=links::parse(&e.link).unwrap_or_default();
 let (flag,label)=match country_flag(&name){Some((f,s))=>(Some(f),s),None=>(None,name.clone())};
-json!({"label":label,"name":name,"flag":flag,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
+let group=if e.source.is_empty(){None}else{let next=groups.len();Some(*groups.entry(e.source.clone()).or_insert(next))};
+json!({"label":label,"name":name,"flag":flag,"group":group,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
 }).collect::<Vec<_>>();
         json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
     }
@@ -295,4 +298,21 @@ fn view_flags() {
     assert_eq!(row["flag"], "NL");
     assert_eq!(row["label"], "Node");
     assert_eq!(row["name"], "NL Node");
+}
+#[test]
+fn subscription_groups() {
+    let mut d = Db::default();
+    d.merge("https://a.example/sub".into(), "trojan://pass@a#A\ntrojan://pass@b#B")
+        .unwrap();
+    d.merge(String::new(), "trojan://pass@manual#Manual").unwrap();
+    d.merge("https://b.example/sub".into(), "trojan://pass@c#C").unwrap();
+    let v = d.view();
+    let rows = v["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0]["group"], 0);
+    assert_eq!(rows[1]["group"], 0);
+    assert!(rows[2]["group"].is_null());
+    assert_eq!(rows[3]["group"], 1);
+    assert_eq!(rows[0]["sub"], "a.example");
+    assert!(rows[2]["sub"].is_null());
 }

@@ -461,7 +461,7 @@ async fn flow_inner(app: tauri::AppHandle, mode: String) -> Res<Value> {
     let dest = path();
     let current = local(&dest);
     let client = reqwest::Client::builder()
-        .user_agent("GoRe/0.2.5")
+        .user_agent("GoRe/0.2.6")
         .https_only(true)
         .timeout(Duration::from_secs(45))
         .build()
