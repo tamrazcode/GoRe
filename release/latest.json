@@ -1,7 +1,7 @@
 {
-  "notes": "GoRe 0.2.12",
-  "pub_date": "2026-12-15T16:27:03Z",
-  "url": "https://github.com/tamrazcode/GoRe/releases/download/v0.2.12/GoRe_0.2.12_x64-setup.exe",
-  "version": "0.2.12",
-  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWkt6SnBQdXZldlpGTDRiSUFpaU1ncDZrcDdWUTF5MTg3aHZpYktoc0JxbFZnY3BDSEVlNCtzWHBrdnlqSndTaGZlazhWZjlydStIWCtEejhiaXZEMTlMQ2FKa0tUSVF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzUyMDIwCWZpbGU6R29SZV8wLjIuMTJfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4xMgpUTFpNdmxuSFZYVjY0azk0blR1OXhhditGVWE5R3djYnlWQktuR0lHTDZ1RkVqSE0rUHlVSVpLc3pqN1dNcGNRWlNuNGFKU2kzbUhhZ0ZHRkd6bUFBUT09Cg=="
+  "pub_date": "2026-12-15T16:31:21Z",
+  "version": "0.2.13",
+  "url": "https://github.com/tamrazcode/GoRe/releases/download/v0.2.13/GoRe_0.2.13_x64-setup.exe",
+  "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRWkt6SnBQdXZldmMyMUlNUFd4YmNrQTB2aXN1SGJtSDlZcC9Pb0ZpbmpXaDR3dmtna0hVL0k0Sk9ldGV3Rjh0bzB2TnE5STR0c2VlbWQ4czVYeEh5VHpSeWZWUldxNndVPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MzUyMjc5CWZpbGU6R29SZV8wLjIuMTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMi4xMwpIWVJlRmFXOXc0UGN4ZXdSeHRJakFvODljKzVMMjRHd2NNbGxYSWpZaDN0eU9YU0IxVUpKVjZ3YWw1b1J1U0J1akptajJYbzJGcmZoNjNZS3greGtBUT09Cg==",
+  "notes": "GoRe 0.2.13"
 }

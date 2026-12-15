@@ -884,6 +884,17 @@ fn user_list(dir: &Path, kind: &str) -> Res<PathBuf> {
 pub async fn run(action: &str, payload: Value) -> Res<Value> {
     let dir = flow::path();
     match action {
+        "openFolder" => {
+            if flow::installed().is_none() {
+                return Err("Сначала установите Flowseal".into());
+            }
+            let windows = std::env::var_os("SystemRoot").ok_or("Недоступен системный каталог Windows")?;
+            Command::new(PathBuf::from(windows).join("explorer.exe"))
+                .arg(&dir)
+                .spawn()
+                .map_err(|_| "Не удалось открыть папку Zapret")?;
+            Ok(json!({}))
+        }
         "listRead" | "listSave" => {
             if flow::busy() {
                 return Err("Дождитесь окончания операции Flowseal".into());

@@ -1,6 +1,6 @@
 {
   "productName": "GoRe",
-  "version": "0.2.12",
+  "version": "0.2.13",
   "identifier": "dev.tamrazcode.gore",
   "build": {
     "frontendDist": "ui"

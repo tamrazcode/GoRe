@@ -71,6 +71,7 @@ function render(){
  });
  $('strategy').replaceChildren(...db.files.map(x=>new Option(x.slice(0,-4),x)));$('strategy').value=db.strategy;
  $('folder').textContent=db.folder;
+ $('openZapFolder').disabled=!db.flowVersion;
  $('flowTitle').textContent=db.flowVersion?'Flowseal '+db.flowVersion:'Flowseal';
  if(!db.strategy)$('strategy').replaceChildren(new Option('Нет стратегий',''));
  $('profile').textContent=db.custom||'Для полной конфигурации sing-box или Xray. Используйте только доверенные файлы.';
@@ -137,6 +138,7 @@ $('tun').onclick=()=>wantTun(false);$('proxy').onclick=()=>act('tun','no');$('sy
 $('power').onclick=()=>{if(live.vpn)return act('off');if(!db.rows.length){$('input').focus();return note('Вставьте ссылку, затем нажмите «Добавить»')}if(db.tun&&!db.admin)return wantTun(false);if(db.tun)ask('Включить TUN?','Изменятся маршруты и DNS Windows. Совместимость с Zapret пока не проверена.',()=>act('on'));else act('on')};
 $('strategy').onchange=()=>act('strategy',$('strategy').value);
 $('service').onclick=()=>ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));
+$('openZapFolder').onclick=()=>zapAct('openFolder');
 $('startZ').onclick=()=>live.zap?act('zoff'):ask('Запустить стратегию Zapret?','GoRe пересоздаст службу zapret с выбранной стратегией: '+db.strategy+', запустит её и остановит по кнопке «Остановить».',()=>act('zon',db.strategy));
 $('engine').onclick=()=>act(db.xray?'sing':'xray');$('json').onclick=()=>act('custom');
 $('custom').onclick=()=>live.vpn?act('off'):ask('Запустить доверенный профиль?',(db.xray||'sing-box')+' · '+db.custom,()=>act('json'));

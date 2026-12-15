@@ -147,4 +147,6 @@ aside footer{margin-top:12px}
 .scrollEdges i:last-child{bottom:0;opacity:var(--bottom-edge,0);mask-image:linear-gradient(transparent,#000)}
 #notice{z-index:10}
 main{padding-bottom:0}
-main > section:not(#home){scrollbar-width:none;padding-bottom:16px}
+main > section:not(#home){scrollbar-width:thin;padding-bottom:16px}
+
+#zap .zapFolder{margin-bottom:12px}#zap .zapFolder p{min-width:0;margin:0}#zap .zapFolder button{flex:none}
