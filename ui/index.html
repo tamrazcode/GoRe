@@ -1,20 +1,48 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>GoRe</title><link rel="stylesheet" href="style.css"><script defer src="app.js"></script><script defer src="signal.js"></script></head><body>
-<aside><header><img src="logo.svg" width="39">GoRe</header>
-<nav><button data-page="0"><b aria-hidden="true">[~]</b>Главная</button><button data-page="1"><b aria-hidden="true">[=]</b>Серверы</button><button data-page="2"><b aria-hidden="true">[/]</b>Zapret</button><button data-page="3"><b aria-hidden="true">[*]</b>Настройки</button></nav>
-<footer><button id="zbadge"></button><button id="ver">GoRe &nbsp; v0.2.0</button></footer></aside>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>GoRe</title><link rel="stylesheet" href="style.css"><script defer src="controls.js"></script><script defer src="app.js"></script></head><body>
+<aside><header><img src="logo.svg" width="30" height="30" alt="">GoRe</header>
+<nav><button data-page="0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10h-6v-7H9v7H3z"/></svg>Главная</button><button data-page="1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1"/></svg>Серверы</button><button data-page="2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Zapret</button><button data-page="3"><svg viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8Z"/></svg>WARP</button><button data-page="4"><svg viewBox="0 0 24 24"><path d="M12 21v-6Q12 8 4 8M4 8l4-4M4 8l4 4M12 16q0-8 8-8M20 8l-4-4m4 4-4 4"/></svg>Маршруты</button><button data-page="5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg>Настройки</button></nav>
+<footer><button id="zbadge"></button><button id="updateBadge" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Обновить</span><small id="newVersion"></small></button><button id="ver">GoRe &nbsp; v0.2.1</button></footer></aside>
 <main><section id="home">
 <div id="hero"><div id="modes"><button id="tun">TUN</button><button id="proxy">Локальный прокси</button></div>
-<div id="signal"><canvas aria-hidden="true"></canvas><button id="power" aria-label="Подключить"><svg viewBox="0 0 52 52"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg></button></div>
+<div id="signal"><button id="power" aria-label="Подключить"><svg viewBox="0 0 52 52"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg><span class="orbit" aria-hidden="true"></span><span class="pulse" aria-hidden="true"></span></button></div>
 <h2 id="state">Нет подключения</h2><p id="desc"></p></div>
 <h1 id="servers" hidden>Серверы</h1>
-<form><textarea id="input" rows="1" maxlength="65536" placeholder="Ссылка VPN или адрес подписки" aria-label="Ссылки VPN и подписки" spellcheck="false"></textarea><button type="button" id="paste">[V] Вставить</button><button class="primary" id="add">[+] Добавить</button></form>
-<div class="line"><h3 id="count">Мои серверы</h3><button id="reload">[R]  Обновить подписки</button></div>
+<form><textarea id="input" rows="1" maxlength="65536" placeholder="Ссылка VPN или адрес подписки" aria-label="Ссылки VPN и подписки" spellcheck="false"></textarea><button type="button" id="paste"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5H5v16h14V5h-3M8 3h8v5H8z"/></svg> Вставить</button><button class="primary" id="add">＋ Добавить</button></form>
+<div class="line"><h3 id="count">Мои серверы</h3><button id="reload"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1 6"/></svg>  Обновить подписки</button></div>
 <div id="rows"></div></section>
-<section id="zap" hidden><h1>Zapret</h1><article><h2 id="zs"></h2><p>Системная служба работает независимо от GoRe. После остановки её нужно запустить вручную.</p><button id="service"></button></article>
-<article><h2>Стратегия Flowseal</h2><p id="folder"></p><div class="line"><select id="strategy" aria-label="Стратегия"></select><button id="browse">Выбрать папку</button></div><p id="hint"></p><button class="primary" id="startZ"></button></article></section>
-<section id="settings" hidden><h1>Настройки</h1><article><h2>Обновления GoRe</h2><p id="updates">Установлена версия 0.2.0</p><label><input id="auto" type="checkbox"> Проверять GitHub при запуске</label><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
+<section id="zap" hidden>
+<h1>Zapret</h1>
+<article><div class="line"><h2 id="flowTitle">Flowseal</h2><button id="flowCheck"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 5v6h-6M20 11a8 8 0 1 0-1 6"/></svg> Проверить</button></div>
+<p id="flowInfo" role="status">Проверяем GitHub…</p>
+<button class="primary" id="flowInstall" hidden>Обновить</button></article>
+<article id="conflict" hidden><h2 id="zs"></h2><p>Чтобы запустить копию GoRe, сначала остановите внешнюю службу. Её файлы останутся на месте.</p><button id="service">Остановить службу</button></article>
+<article><h2>Стратегия GoRe</h2><p id="folder"></p><div class="line"><select id="strategy" aria-label="Стратегия"></select><button class="primary" id="startZ"></button></div><p id="hint"></p></article></section>
+
+<section id="warp" hidden><h1>Cloudflare WARP</h1>
+<article><div class="line"><h2 id="warpState">Нет профиля</h2><button class="primary" id="warpPower">Подключить</button></div>
+<p id="warpDesc"></p><div class="seg"><button id="warpTun">TUN</button><button id="warpProxy">Локальный прокси</button></div></article>
+<article><h2>Профиль WireGuard</h2><p>Создайте профиль через wgcf или импортируйте файл .conf. Профиль хранится на этом компьютере в зашифрованном виде.</p>
+<div class="controls"><button id="generate" class="primary">Создать профиль</button><button id="import">Импорт</button><button id="export">Сохранить .conf</button><button id="forget">Удалить</button></div>
+<p id="warpInfo" role="status"></p><button class="link" id="terms">Условия Cloudflare ↗</button></article></section>
+<section id="routes" hidden><h1>Раздельное туннелирование</h1>
+<article><div class="seg"><button id="off">Все через VPN</button><button id="include">Только выбранные</button><button id="exclude">Кроме выбранных</button></div><p id="routeInfo"></p>
+<div class="controls"><button id="running">Из процессов</button><button id="exe">Выбрать EXE</button></div>
+<div class="line"><select id="type" aria-label="Тип правила"><option>Имя процесса</option><option>Домен</option><option>IP или CIDR</option><option>Путь к EXE</option></select><input id="value" aria-label="Значение правила" placeholder="Например, firefox.exe"><button id="rule" class="primary">Добавить</button></div>
+<p>Правила действуют в TUN для VPN и WARP после подключения. Свои JSON и локальный прокси используют собственные настройки.</p></article>
+<article><h2 id="ruleCount">Правила</h2><div id="rules"></div></article></section>
+<section id="settings" hidden><h1>Настройки</h1>
+<article id="startPrefs"><h2>Запуск</h2>
+<label>Открывать GoRe при входе в Windows<input type="checkbox" id="login"></label>
+<label>Запрашивать права администратора<input type="checkbox" id="admin"></label>
+<label>Запускать VPN с выбранным сервером<input type="checkbox" id="vpn"></label>
+<label>Запускать WARP<input type="checkbox" id="warpAuto"></label>
+<label>Запускать стратегию Zapret<input type="checkbox" id="zapAuto"></label>
+<p>VPN и WARP запускаются по отдельности. Для Zapret и TUN Windows запросит права администратора.</p>
+<button id="restart">Перезапустить от администратора</button></article>
+<button id="resetSwitch"><span>Сбросить Kill Switch<small>Удалить правила блокировки GoRe, если после сбоя пропал интернет</small></span><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 1-6.5 3.3M12 2 9 5l3 3"/></svg></button>
+<article><h2>Диагностика</h2><p>Журналы операций и ошибок без ссылок, ключей и содержимого профилей. До двух файлов по 1 МБ.</p><button id="logs">Открыть папку журналов</button></article><article><h2>Обновления GoRe</h2><p id="updates">Установлена версия 0.2.1</p><label><input id="auto" type="checkbox"> Проверять GitHub при запуске</label><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
 <article><h2>Свой профиль JSON</h2><p id="profile"></p><div class="line"><button id="engine"></button><button id="json">Выбрать JSON</button><button id="custom" class="primary"></button></div></article>
 <article><h2>Режим работы</h2><p id="rights"></p><p>Локальный прокси слушает 127.0.0.1:20808. Укажите адрес в нужной программе. TUN меняет маршруты Windows.</p></article></section>
 <div id="notice" role="status" hidden></div></main>
-<dialog><h2 id="question"></h2><p id="detail"></p><div class="line"><button id="cancel">Отмена</button><button class="primary" id="accept">Продолжить</button></div></dialog>
-</body></html>
+<dialog id="confirmDialog"><h2 id="question"></h2><p id="detail"></p><div class="line"><button id="cancel">Отмена</button><button class="primary" id="accept">Продолжить</button></div></dialog>
+<dialog id="picker"><div class="line"><h2>Запущенные процессы</h2><button id="closePicker">Закрыть</button></div><input id="search" placeholder="Поиск по имени" aria-label="Поиск по имени"><div id="matches"></div></dialog></body></html>

@@ -16,6 +16,12 @@ pub struct Db {
     pub manual: bool,
     pub custom: String,
     pub xray: String,
+    #[serde(default)]
+    pub warp: String,
+    #[serde(default)]
+    pub warp_tun: bool,
+    #[serde(default)]
+    pub prefs: crate::routes::Prefs,
 }
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Entry {
@@ -70,7 +76,7 @@ impl Db {
 let (label,o)=links::parse(&e.link).unwrap_or_default();
 json!({"label":label,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
 }).collect::<Vec<_>>();
-        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"auto":!self.manual,"custom":self.custom,"xray":self.xray})
+        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"auto":!self.manual,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
     }
     pub fn merge(&mut self, source: String, body: &str) -> Res<String> {
         let lines = links::lines(body);

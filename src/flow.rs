@@ -1,0 +1,370 @@
+use crate::{win, Res, Session};
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Version(semver::Version, String);
+impl Version {
+    fn parse(raw: &str) -> Result<Self, ()> {
+        let raw = raw.strip_prefix('v').unwrap_or(raw);
+        if let Ok(v) = semver::Version::parse(raw) {
+            return Ok(Self(v, String::new()));
+        }
+        let base = raw.trim_end_matches(|c: char| c.is_ascii_lowercase());
+        let suffix = &raw[base.len()..];
+        if suffix.len() != 1 {
+            return Err(());
+        }
+        Ok(Self(
+            semver::Version::parse(base).map_err(|_| ())?,
+            suffix.into(),
+        ))
+    }
+}
+impl std::fmt::Display for Version {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}{}", self.0, self.1)
+    }
+}
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Cursor, Read},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Duration,
+};
+use tauri::Manager;
+const API: &str = "https://api.github.com/repos/Flowseal/zapret-discord-youtube/releases/latest";
+const DOWNLOAD: &str = "https://github.com/Flowseal/zapret-discord-youtube/releases/download/";
+const MARK: &str = ".gore-version";
+static BUSY: AtomicBool = AtomicBool::new(false);
+struct Guard;
+impl Drop for Guard {
+    fn drop(&mut self) {
+        BUSY.store(false, Ordering::Release)
+    }
+}
+pub fn busy() -> bool {
+    BUSY.load(Ordering::Acquire)
+}
+pub fn path() -> PathBuf {
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+        .join("GoRe")
+        .join("zapret")
+}
+fn valid(p: &Path) -> bool {
+    p.join("service.bat").is_file()
+        && p.join("general.bat").is_file()
+        && ["bin/winws2.exe", "bin/winws.exe"]
+            .iter()
+            .any(|f| p.join(f).is_file())
+}
+fn version(p: &Path) -> Option<Version> {
+    Version::parse(fs::read_to_string(p.join(MARK)).ok()?.trim()).ok()
+}
+fn local(p: &Path) -> Option<Version> {
+    if valid(p) {
+        version(p)
+    } else {
+        None
+    }
+}
+pub fn installed() -> Option<String> {
+    local(&path()).map(|v| v.to_string())
+}
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    assets: Vec<Asset>,
+}
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+    digest: Option<String>,
+    size: u64,
+}
+fn select(r: Release) -> Res<(Version, Asset)> {
+    let tag = r.tag_name;
+    let v = Version::parse(tag.trim_start_matches('v'))
+        .map_err(|_| "Незнакомый формат версии Flowseal")?;
+    let a = r
+        .assets
+        .into_iter()
+        .find(|a| {
+            a.name.starts_with("zapret-discord-youtube-")
+                && a.name.ends_with(".zip")
+                && a.browser_download_url == format!("{DOWNLOAD}{tag}/{}", a.name)
+                && !a.name.contains(['/', '\\'])
+        })
+        .ok_or("В релизе Flowseal нет ZIP")?;
+    if a.size > 32 * 1024 * 1024 || a.digest.is_none() {
+        return Err("Нет контрольной суммы или слишком большой архив".into());
+    }
+    Ok((v, a))
+}
+async fn get(c: &reqwest::Client, url: &str, max: usize) -> Res<Vec<u8>> {
+    let mut r = c
+        .get(url)
+        .send()
+        .await
+        .map_err(|_| "Не удалось связаться с GitHub. Повторите проверку позже.")?
+        .error_for_status()
+        .map_err(|e| {
+            format!(
+                "GitHub вернул ошибку {}. Повторите проверку позже.",
+                e.status().unwrap()
+            )
+        })?;
+    let mut data = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(|_| "Загрузка прервана")? {
+        if data.len() + chunk.len() > max {
+            return Err("Ответ GitHub слишком большой".into());
+        }
+        data.extend_from_slice(&chunk)
+    }
+    Ok(data)
+}
+fn verify(a: &Asset, data: &[u8]) -> Res<()> {
+    if a.size != data.len() as u64
+        || a.digest.as_deref() != Some(&format!("sha256:{:x}", Sha256::digest(data)))
+    {
+        return Err("SHA-256 архива Flowseal не совпадает. Установка отменена.".into());
+    }
+    Ok(())
+}
+fn io(e: std::io::Error) -> String {
+    format!("Ошибка файлов Zapret: {e}")
+}
+fn unpack(bytes: &[u8], tmp: &Path, v: &Version) -> Res<PathBuf> {
+    let mut z = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "Неверный ZIP")?;
+    if z.len() > 4096 {
+        return Err("Слишком много файлов".into());
+    }
+    let mut left = 128 * 1024 * 1024u64;
+    for i in 0..z.len() {
+        let entry = z.by_index(i).map_err(|_| "Повреждён ZIP")?;
+        let rel = entry.enclosed_name().ok_or("Небезопасный путь в ZIP")?;
+        if entry.is_symlink()
+            || entry
+                .name()
+                .map_err(|_| "Неверное имя файла ZIP")?
+                .contains(':')
+            || rel
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err("Небезопасная запись в ZIP".into());
+        }
+        let p = tmp.join(rel);
+        if entry.is_dir() {
+            fs::create_dir_all(p).map_err(io)?;
+            continue;
+        }
+        fs::create_dir_all(p.parent().ok_or("Неверный путь")?).map_err(io)?;
+        let mut f = fs::File::create_new(p).map_err(io)?;
+        let n = std::io::copy(&mut entry.take(left + 1), &mut f).map_err(io)?;
+        left = left.checked_sub(n).ok_or("Превышен размер распаковки")?;
+    }
+    let root = if valid(tmp) {
+        tmp.to_owned()
+    } else {
+        fs::read_dir(tmp)
+            .map_err(io)?
+            .flatten()
+            .map(|e| e.path())
+            .find(|d| valid(d))
+            .ok_or("В архиве отсутствуют компоненты Flowseal")?
+    };
+    fs::write(root.join(MARK), v.to_string()).map_err(io)?;
+    Ok(root)
+}
+fn swap(dest: &Path, stage: &Path) -> Res<()> {
+    if !valid(stage) {
+        return Err("Неполная сборка Flowseal".into());
+    }
+    let backup = dest.with_file_name("zapret.previous");
+    let existing = dest.exists();
+    if existing {
+        if version(dest).is_none() || dest.is_symlink() {
+            return Err("В папке Zapret уже есть сторонние файлы. Они сохранены.".into());
+        }
+        for name in [
+            "lists/ipset-exclude-user.txt",
+            "lists/list-general-user.txt",
+            "lists/list-exclude-user.txt",
+        ] {
+            let src = dest.join(name);
+            if src.is_file() && !src.is_symlink() {
+                fs::create_dir_all(stage.join("lists")).map_err(io)?;
+                fs::copy(src, stage.join(name)).map_err(io)?;
+            }
+        }
+        if backup.exists() {
+            if version(&backup).is_none() || backup.is_symlink() {
+                return Err("Папка резервной копии занята".into());
+            }
+            fs::remove_dir_all(&backup).map_err(io)?;
+        }
+        fs::rename(dest, &backup).map_err(io)?;
+    }
+    if let Err(e) = fs::rename(stage, dest) {
+        if existing {
+            fs::rename(&backup, dest).map_err(|_| "Предыдущая копия осталась в zapret.previous")?
+        }
+        return Err(io(e));
+    }
+    Ok(())
+}
+fn apply(app: &tauri::AppHandle, dest: &Path, stage: &Path, update: bool) -> Res<String> {
+    if dest.exists() && (version(dest).is_none() || dest.is_symlink()) {
+        return Err("Папка занята сторонней копией. Файлы сохранены.".into());
+    }
+    let state = app.state::<Mutex<Session>>();
+    let mut run = state.lock().unwrap();
+    let mut stopped = false;
+    if update {
+        let sc = win::service("")?;
+        if sc > 1 {
+            crate::diag::log("flowService", "stopping");
+            win::stop_wait()?;
+            crate::diag::log("flowService", "stopped");
+            stopped = true;
+        }
+        if run.zap.take().is_some() {
+            stopped = true;
+        }
+        if stopped {
+            for _ in 0..50 {
+                if !win::external() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if win::external() {
+                return Err("winws продолжает работать. Файлы не заменены.".into());
+            }
+        }
+    }
+    swap(dest, stage).map_err(|e| {
+        if stopped {
+            format!("{e} Zapret остановлен.")
+        } else {
+            e
+        }
+    })?;
+    Ok(if stopped {
+        "Обновлено. Zapret остановлен. Запустите нужную стратегию."
+    } else {
+        "Установлена собственная копия Flowseal."
+    }
+    .into())
+}
+#[tauri::command]
+pub async fn flow(app: tauri::AppHandle, mode: String) -> Res<Value> {
+    let name = match mode.as_str() {
+        "first" => "flowFirst",
+        "install" => "flowUpdate",
+        _ => "flowCheck",
+    };
+    crate::diag::log(name, "start");
+    let result = flow_inner(app, mode).await;
+    crate::diag::result(name, &result);
+    result
+}
+async fn flow_inner(app: tauri::AppHandle, mode: String) -> Res<Value> {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return Err("Проверка уже выполняется".into());
+    }
+    let _guard = Guard;
+    let dest = path();
+    let current = local(&dest);
+    let client = reqwest::Client::builder()
+        .user_agent("GoRe/0.2.1")
+        .https_only(true)
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|_| "Ошибка HTTPS")?;
+    let (v, a) = select(
+        serde_json::from_slice(&get(&client, API, 1024 * 1024).await?)
+            .map_err(|_| "Некорректный ответ GitHub")?,
+    )?;
+    let newer = current.as_ref().is_none_or(|old| v > *old);
+    if !newer || mode == "check" || mode == "first" && dest.exists() {
+        return Ok(json!({"latest":v.to_string(),"available":newer}));
+    }
+    if !matches!(mode.as_str(), "first" | "install") {
+        return Err("Неизвестная команда".into());
+    }
+    let bytes = get(&client, &a.browser_download_url, a.size as usize).await?;
+    verify(&a, &bytes)?;
+    crate::diag::log("flowChecksum", "verified");
+    let msg = tauri::async_runtime::spawn_blocking(move || {
+        let parent = dest.parent().unwrap();
+        fs::create_dir_all(parent).map_err(io)?;
+        let tmp = tempfile::Builder::new()
+            .prefix("flow-")
+            .tempdir_in(parent)
+            .map_err(io)?;
+        let stage = unpack(&bytes, tmp.path(), &v)?;
+        apply(&app, &dest, &stage, mode == "install" && dest.exists())
+    })
+    .await
+    .map_err(|_| "Сбой установки Flowseal")??;
+    Ok(json!({"message":msg,"available":false}))
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn archive() {
+        let Some(file) = std::env::var_os("GORE_TEST_ZIP") else {
+            return;
+        };
+        let data = fs::read(file).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dest = temp.path().join("zapret");
+        for v in [
+            Version::parse("1.9.9d").unwrap(),
+            Version::parse("2.0.0").unwrap(),
+        ] {
+            let tmp = tempfile::tempdir_in(temp.path()).unwrap();
+            let stage = unpack(&data, tmp.path(), &v).unwrap();
+            swap(&dest, &stage).unwrap();
+            assert_eq!(local(&dest), Some(v));
+            if !dest.join("lists/list-general-user.txt").exists() {
+                fs::write(dest.join("lists/list-general-user.txt"), "saved").unwrap();
+            }
+        }
+        assert!(valid(&temp.path().join("zapret.previous")));
+        assert_eq!(
+            fs::read_to_string(dest.join("lists/list-general-user.txt")).unwrap(),
+            "saved"
+        );
+        assert!(swap(&dest, &temp.path().join("missing/absent")).is_err());
+        assert!(valid(&dest));
+    }
+    #[test]
+    fn versions() {
+        let tags = ["1.9.9", "1.9.9b", "1.9.9d", "1.10.0", "2.0.0-rc3", "v2.0.0"];
+        for pair in tags.windows(2) {
+            assert!(Version::parse(pair[0]).unwrap() < Version::parse(pair[1]).unwrap());
+        }
+    }
+    #[test]
+    fn checksum() {
+        let mut a = Asset {
+            name: String::new(),
+            browser_download_url: String::new(),
+            size: 3,
+            digest: Some(format!("sha256:{:x}", Sha256::digest(b"abc"))),
+        };
+        assert!(verify(&a, b"abc").is_ok());
+        assert!(verify(&a, b"bad").is_err());
+        a.digest = None;
+        assert!(verify(&a, b"abc").is_err());
+    }
+}

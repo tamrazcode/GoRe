@@ -1,6 +1,6 @@
 {
   "productName": "GoRe",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "identifier": "dev.tamrazcode.gore",
   "build": {
     "frontendDist": "ui"
@@ -31,6 +31,9 @@
       "icons/icon.ico"
     ],
     "resources": {
+      "ui/fonts/OFL.txt":"Katagami-OFL.txt",
+      "dist/wgcf.exe":"wgcf.exe",
+      "dist/wgcf-LICENSE":"wgcf-LICENSE",
       "dist/sing-box.exe": "sing-box.exe",
       "dist/libcronet.dll": "libcronet.dll",
       "dist/LICENSE": "sing-box-LICENSE"
@@ -58,5 +61,3 @@
     }
   }
 }
-
-

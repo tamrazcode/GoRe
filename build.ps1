@@ -21,8 +21,11 @@ try{
   Expand-Archive $archive "$target/core" -Force
   Copy-Item "$target/core/sing-box-1.14.9-windows-amd64/*" dist -Force
  }
+ if(!(Test-Path dist/wgcf.exe)){Invoke-WebRequest 'https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe' -OutFile dist/wgcf.exe}
+ if((Get-FileHash dist/wgcf.exe).Hash -ne 'e222fd9443d7cb3264d825a3e86967797fc9c938507c5d93e3cc21e4aed11dcc'){throw 'Invalid wgcf checksum'}
+ if(!(Test-Path dist/wgcf-LICENSE)){Invoke-WebRequest 'https://raw.githubusercontent.com/ViRb3/wgcf/v2.3.1/LICENSE' -OutFile dist/wgcf-LICENSE}
  if(!$PackageOnly){
-  cargo test --release --locked
+  cargo test --release --locked -- --test-threads=1
   if($LASTEXITCODE){throw 'Tests failed'}
   & $Tauri build --ci --bundles nsis -- --locked
   if($LASTEXITCODE){throw 'Build failed'}
@@ -34,7 +37,7 @@ try{
  New-Item -ItemType Directory -Force release | Out-Null
  Copy-Item -LiteralPath $exe,"$exe.sig" -Destination release -Force
  Copy-Item -LiteralPath "$target/release/gore.exe" -Destination dist/GoRe.exe -Force
- $url="https://raw.githubusercontent.com/tamrazcode/GoRe/main/release/$name"
+ $url="https://github.com/tamrazcode/GoRe/releases/download/v$v/$name"
  @{version=$v;url=$url;signature=$sig;notes="GoRe $v";pub_date=[DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')} | ConvertTo-Json | Set-Content release/latest.json -Encoding utf8NoBOM
  Get-FileHash "release/$name"
 }finally{

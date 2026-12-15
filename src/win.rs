@@ -9,7 +9,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::*,
-    System::{JobObjects::*, Registry::*, Services::*, Threading::*},
+    System::{JobObjects::*, Services::*, Threading::*},
     UI::Shell::IsUserAnAdmin,
 };
 fn wide(s: &str) -> Vec<u16> {
@@ -55,28 +55,39 @@ pub fn service(action: &str) -> Res<u32> {
         Ok(info.dwCurrentState)
     }
 }
-pub fn folder() -> String {
-    unsafe {
-        let mut buf = vec![0u16; 32768];
-        let mut len = 65536;
-        if RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            wide(r"SYSTEM\CurrentControlSet\Services\zapret").as_ptr(),
-            wide("ImagePath").as_ptr(),
-            RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
-            null_mut(),
-            buf.as_mut_ptr().cast(),
-            &mut len,
-        ) == 0
-        {
-            let raw = String::from_utf16_lossy(&buf[..len as usize / 2]);
-            let p = PathBuf::from(raw.split('"').nth(1).unwrap_or(""));
-            if let Some(d) = p.parent().and_then(|b| b.parent()) {
-                return d.display().to_string();
-            }
+pub fn stop_wait() -> Res<()> {
+    match service("")? {
+        0 | 1 => return Ok(()),
+        3 => {}
+        4 if admin() => {
+            service("stop")?;
         }
-        String::new()
+        4 => unsafe {
+            let sc = wide(&format!(
+                r"{}\System32\sc.exe",
+                std::env::var("SystemRoot").map_err(|_| "Нет системного каталога")?
+            ));
+            let ret = windows_sys::Win32::UI::Shell::ShellExecuteW(
+                null_mut(),
+                wide("runas").as_ptr(),
+                sc.as_ptr(),
+                wide("stop zapret").as_ptr(),
+                null(),
+                0,
+            );
+            if ret as isize <= 32 {
+                return Err("Остановка службы отменена. Файлы не изменены.".into());
+            }
+        },
+        _ => return Err("Служба меняет состояние. Повторите позже.".into()),
     }
+    for _ in 0..100 {
+        if service("")? <= 1 {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    Err("Служба zapret не остановилась. Обновление отменено.".into())
 }
 pub fn strategies(dir: &str) -> Vec<String> {
     let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -187,7 +198,7 @@ impl Job {
             Ok(job)
         }
     }
-    pub fn vpn(d: &Db, custom: bool) -> Res<Self> {
+    pub fn vpn(d: &Db, custom: bool, warp: bool) -> Res<Self> {
         let sb = std::env::current_exe()
             .unwrap()
             .with_file_name("sing-box.exe");
@@ -204,13 +215,27 @@ impl Job {
             }
             cmd.current_dir(path.parent().unwrap())
                 .args(["run", "-c", &d.custom]);
+        } else if warp {
+            if d.warp_tun && !admin() {
+                return Err("Для TUN запустите GoRe от имени администратора".into());
+            }
+            let mut c = crate::warp::config(&d.warp, d.warp_tun)?;
+            if d.warp_tun {
+                d.prefs.apply(&mut c)?
+            }
+            data = serde_json::to_vec(&c).unwrap();
+            cmd.args(["run", "-c", "stdin"]).stdin(Stdio::piped());
         } else {
             if d.tun && !admin() {
                 return Err("Для TUN запустите GoRe от имени администратора".into());
             }
             let item = d.items.get(d.selected).ok_or("Добавьте сервер")?;
             let (_, o) = links::parse(&item.link).ok_or("Формат не поддерживается")?;
-            data = serde_json::to_vec(&links::config(o, d.tun)).unwrap();
+            let mut c = links::config(o, d.tun);
+            if d.tun {
+                d.prefs.apply(&mut c)?
+            }
+            data = serde_json::to_vec(&c).unwrap();
             cmd.args(["run", "-c", "stdin"]).stdin(Stdio::piped());
         }
         let job = Self::new()?;
@@ -229,6 +254,11 @@ impl Job {
                 .map_err(|_| "Ошибка передачи профиля")?;
         }
         std::thread::sleep(std::time::Duration::from_millis(450));
+        std::thread::spawn(move || {
+            if let Ok(code) = child.wait() {
+                crate::diag::log("coreExit", &code.to_string())
+            }
+        });
         if !job.active() {
             return Err("Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into());
         }
