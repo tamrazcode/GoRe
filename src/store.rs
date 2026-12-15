@@ -13,7 +13,6 @@ pub struct Db {
     pub tun: bool,
     pub folder: String,
     pub strategy: String,
-    pub manual: bool,
     pub custom: String,
     pub xray: String,
     #[serde(default)]
@@ -171,7 +170,7 @@ let (name,o)=links::parse(&e.link).unwrap_or_default();
 let (flag,label)=match country_flag(&name){Some((f,s))=>(Some(f),s),None=>(None,name.clone())};
 json!({"label":label,"name":name,"flag":flag,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
 }).collect::<Vec<_>>();
-        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"auto":!self.manual,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
+        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
     }
     pub fn merge(&mut self, source: String, body: &str) -> Res<String> {
         let lines = links::lines(body);
@@ -280,6 +279,12 @@ fn flags() {
     for code in COUNTRY_CODES.split_whitespace() {
         assert!(std::path::Path::new(&format!("ui/flags/{code}.svg")).is_file(), "{code}");
     }
+}
+#[test]
+fn updates_always_enabled() {
+    let old = r#"{"items":[],"selected":0,"tun":false,"folder":"","strategy":"","manual":true,"custom":"","xray":""}"#;
+    let db: Db = serde_json::from_str(old).unwrap();
+    assert!(db.view().get("auto").is_none());
 }
 #[test]
 fn view_flags() {

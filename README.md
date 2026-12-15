@@ -4,7 +4,7 @@
 <h1 align="center">GoRe</h1>
 <p align="center">VPN, Cloudflare WARP и Zapret для Windows 10 и 11</p>
 <p align="center">
-  <a href="https://github.com/tamrazcode/GoRe/releases/download/v0.2.3/GoRe_0.2.3_x64-setup.exe"><strong>Скачать для Windows x64</strong></a>
+  <a href="https://github.com/tamrazcode/GoRe/releases/download/v0.2.4/GoRe_0.2.4_x64-setup.exe"><strong>Скачать для Windows x64</strong></a>
   · <a href="https://github.com/tamrazcode/GoRe/releases">Все версии</a>
   · <a href="docs/GUIDE.md">Руководство</a>
 </p>
@@ -13,7 +13,7 @@
 
 ## Первое подключение
 
-Скачайте и запустите файл **GoRe_0.2.3_x64-setup.exe**. Установщик не имеет сертификата Windows Authenticode. При первом запуске GoRe отдельно загрузит [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases).
+Скачайте и запустите файл **GoRe_0.2.4_x64-setup.exe**. Установщик не имеет сертификата Windows Authenticode. При первом запуске GoRe отдельно загрузит [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases).
 
 - **VPN.** Вставьте ссылку на сервер или HTTPS-подписку, нажмите «Добавить», выберите сервер и нажмите кнопку питания. Поддерживаются VLESS (включая XHTTP), Trojan, Shadowsocks и Hysteria2. Для XHTTP GoRe сам использует встроенный Xray. Для VPN нужна своя подписка или сервер.
 - **WARP.** На вкладке WARP создайте профиль или импортируйте файл WireGuard `.conf`. При генерации потребуется принять условия Cloudflare.

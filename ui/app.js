@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id),call=window.__TAURI__.core.invoke;
-let db,live={},busy=false,timer,checking=false;
+let db,live={},busy=false,timer,checking=false,lastCheck=0;
 function note(msg){if(!msg)return;clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=String(msg);timer=setTimeout(()=>$('notice').hidden=true,5500)}
 $('notice').onclick=()=>$('notice').hidden=true;
 function ask(question,detail,action){
@@ -43,7 +43,7 @@ function render(){
  $('folder').textContent=db.folder;
  $('flowTitle').textContent=db.flowVersion?'Flowseal '+db.flowVersion:'Flowseal';
  if(!db.strategy)$('strategy').replaceChildren(new Option('Нет стратегий',''));
- $('auto').checked=db.auto;$('profile').textContent=db.custom||'Для полной конфигурации sing-box или Xray. Используйте только доверенные файлы.';
+ $('profile').textContent=db.custom||'Для полной конфигурации sing-box или Xray. Используйте только доверенные файлы.';
  $('engine').textContent=db.xray?'Xray · Сменить':'sing-box · Сменить';
  $('rights').textContent=db.admin?'GoRe запущен с правами администратора.':'Для TUN и управления Zapret закройте GoRe и запустите от имени администратора.';
  $('tun').classList.toggle('active',!!db.tun);$('proxy').classList.toggle('active',!db.tun);
@@ -81,31 +81,38 @@ $('input').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('
 $('reload').onclick=()=>act('reload');
 $('tun').onclick=()=>wantTun(false);$('proxy').onclick=()=>act('tun','no');
 $('power').onclick=()=>{if(live.vpn)return act('off');if(!db.rows.length){$('input').focus();return note('Вставьте ссылку, затем нажмите «Добавить»')}if(db.tun&&!db.admin)return wantTun(false);if(db.tun)ask('Включить TUN?','Изменятся маршруты и DNS Windows. Совместимость с Zapret пока не проверена.',()=>act('on'));else act('on')};
-$('auto').onchange=()=>act('auto',$('auto').checked?'yes':'no');
 $('strategy').onchange=()=>act('strategy',$('strategy').value);
 $('service').onclick=()=>ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));
 $('startZ').onclick=()=>live.zap?act('zoff'):ask('Выполнить BAT от администратора?',db.folder+' / '+db.strategy,()=>act('zon',db.strategy));
 $('engine').onclick=()=>act(db.xray?'sing':'xray');$('json').onclick=()=>act('custom');
 $('custom').onclick=()=>live.vpn?act('off'):ask('Запустить доверенный профиль?',(db.xray||'sing-box')+' · '+db.custom,()=>act('json'));
+function showUpdate(version){
+ $('updates').textContent=version?'Доступна версия '+version:'Установлена последняя версия';
+ $('updateBadge').hidden=$('install').hidden=!version;
+ $('ver').hidden=!!version;
+ $('newVersion').textContent=version||'';
+ if(version)$('updateBadge').title='Обновить GoRe до '+version;
+}
 async function check(install=false){
  if(checking)return;
- checking=true;
+ checking=true;lastCheck=Date.now();
  const badge=$('updateBadge');
  badge.disabled=$('install').disabled=$('check').disabled=true;
  $('updates').textContent=install?'Загрузка и проверка подписи…':'Проверяем GitHub…';
  try{
   const version=await call('update',{install});
-  $('updates').textContent=version?'Доступна версия '+version:'Установлена последняя версия';
-  badge.hidden=$('install').hidden=!version;
-  $('ver').hidden=!!version;
-  $('newVersion').textContent=version;
-  badge.title='Обновить GoRe до '+version;
+  showUpdate(version);
  }catch(e){$('updates').textContent=String(e);if(install)note(e)}
  finally{checking=false;badge.disabled=$('install').disabled=$('check').disabled=false}
 }
+function checkIfStale(){if(!checking&&Date.now()-lastCheck>60000)check()}
 $('check').onclick=()=>check();
-$('updateBadge').onclick=$('install').onclick=()=>ask('Обновить GoRe до '+$('newVersion').textContent+'?','GoRe проверит подпись, закроется и запустит установщик. Перед установкой отключите VPN и стратегию GoRe.',()=>{note('Загрузка обновления…');check(true)});
-setInterval(()=>{if(db?.auto&&!document.hidden)check()},3600000);
+$('updateBadge').onclick=$('install').onclick=()=>ask('Обновить GoRe до '+$('newVersion').textContent+'?','GoRe проверит подпись, остановит VPN и стратегию Zapret, закроется, установит обновление и запустится снова.',()=>{note('Загрузка обновления…');check(true)});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIfStale()});
+window.addEventListener('focus',checkIfStale);
+if(window.__TAURI__?.event?.listen){
+ window.__TAURI__.event.listen('update-available',e=>{if(!checking&&e.payload)showUpdate(e.payload)});
+}
 async function checkFlow(mode){
  if(flowBusy)return;
  flowBusy=true;
@@ -123,4 +130,4 @@ async function checkFlow(mode){
 }
 $('flowCheck').onclick=()=>checkFlow('check');
 $('flowInstall').onclick=()=>db.flowExists?ask('Обновить Flowseal?','После проверки архива GoRe остановит свою стратегию и работающую службу zapret, в том числе внешнюю. После обновления запустите стратегию вручную.',()=>checkFlow('install')):checkFlow('first');
-initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidden)checkFlow('check');if(db.auto)check();boot();setInterval(async()=>{if(busy)return;try{const s=await call('status');if(live.vpn&&!s.vpn)note('Ядро завершило работу');live=s;paint()}catch(e){note(e)}},2000)}).catch(note);
+initializeExtras();page(0);refresh().then(()=>{if(db.flowExists&&!$('zap').hidden)checkFlow('check');check();boot();setInterval(async()=>{if(busy)return;try{const s=await call('status');if(live.vpn&&!s.vpn)note('Ядро завершило работу');live=s;paint()}catch(e){note(e)}},2000)}).catch(note);

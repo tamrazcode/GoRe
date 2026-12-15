@@ -11,7 +11,7 @@ mod win;
 use serde_json::{json, Value};
 use std::sync::Mutex;
 use store::Db;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::UpdaterExt;
 type Res<T> = Result<T, String>;
@@ -213,7 +213,6 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             "strategy"
                 | "zon"
                 | "stop"
-                | "auto"
                 | "pref"
                 | "ruleFile"
                 | "ruleAdd"
@@ -279,7 +278,6 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             }
         }
         "tun" => d.tun = arg == "yes",
-        "auto" => d.manual = arg != "yes",
         "custom" => {
             if let Some(p) = picked {
                 d.custom = p
@@ -358,6 +356,26 @@ async fn update(app: AppHandle, install: bool) -> Res<String> {
     diag::result(name, &result);
     result
 }
+async fn available_update(app: &AppHandle) -> Res<Option<String>> {
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(18))
+        .build()
+        .map_err(|_| "Ошибка конфигурации")?;
+    let release = updater
+        .check()
+        .await
+        .map_err(|_| "GitHub недоступен или манифест не опубликован")?;
+    Ok(release.map(|u| u.version))
+}
+fn start_update_loop(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(300));
+        if let Ok(Some(version)) = tauri::async_runtime::block_on(available_update(&app)) {
+            let _ = app.emit("update-available", version);
+        }
+    });
+}
 async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
     let updater = app
         .updater_builder()
@@ -376,15 +394,17 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
             .download(|_, _| {}, || {})
             .await
             .map_err(|_| "Сбой загрузки или проверки подписи")?;
-        let state = app.state::<Mutex<Session>>();
-        let r = state.lock().unwrap();
-        if r.vpn.is_some() || r.zap.is_some() || flow::busy() {
-            return Err("Остановите процессы GoRe перед установкой".into());
+        if flow::busy() {
+            return Err("Дождитесь проверки Flowseal перед установкой".into());
         }
-        if win::admin() {
-            return Err("Установите обновление в обычном режиме Windows".into());
+        {
+            let state = app.state::<Mutex<Session>>();
+            let mut r = state.lock().unwrap();
+            r.vpn = None;
+            r.zap = None;
         }
-        u.install(data).map_err(|_| "Сбой установки")?;
+        u.install(data)
+            .map_err(|_| "Не удалось запустить установщик обновления")?;
     }
     Ok(u.version)
 }
@@ -418,7 +438,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
         .plugin(tauri_plugin_single_instance::init(|app, _, _|tray::show(app)))
-        .setup(|app|{if tray::setup(app).is_err(){diag::log("tray","unavailable");tray::show(app.handle());}Ok(())})
+        .setup(|app|{start_update_loop(app.handle().clone());if tray::setup(app).is_err(){diag::log("tray","unavailable");tray::show(app.handle());}Ok(())})
         .on_window_event(|w,e|{if let tauri::WindowEvent::CloseRequested{api,..}=e{tray::close(w,api)}})
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
