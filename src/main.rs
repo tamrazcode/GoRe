@@ -215,9 +215,10 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         }
         return Ok(String::new());
     }
-    let generated = if op == "warpGenerate" && arg == "accepted" {
+    let generated = if op == "warpGenerate" {
+        let options = warp::Options::from_arg(&arg)?;
         Some(
-            tauri::async_runtime::spawn_blocking(warp::generate)
+            tauri::async_runtime::spawn_blocking(move || warp::generate(options))
                 .await
                 .map_err(|_| "Ошибка генерации")??,
         )

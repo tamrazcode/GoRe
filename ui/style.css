@@ -151,31 +151,87 @@ main > section:not(#home){scrollbar-width:thin;padding-bottom:16px}
 
 #zap .zapFolder{margin-bottom:12px}#zap .zapFolder p{min-width:0;margin:0}#zap .zapFolder button{flex:none}
 
-#warpHero{text-align:center;flex:none;padding-bottom:21px}
-#warpHero .seg{margin:0 auto}
-#warpSignal{display:grid;place-items:center;padding:34px 0 30px}
-#warpPower{display:flex;width:clamp(104px,15.2vh,142px);aspect-ratio:1;border-radius:50%;background:#202520;border:1px solid #465043;color:#c5c6ce;box-shadow:0 0 0 10px #151a13,0 0 0 11px #2a3326,0 9px 22px #0005;position:relative;margin:0;isolation:isolate;transition:background .28s ease,color .2s ease,border-color .28s ease,box-shadow .32s ease}
-#warpPower svg{width:47px;height:47px;stroke-width:4}
-#warpPower .pauseIcon{display:none;stroke-width:6}
-#warpPower.on .powerIcon{display:none}
-#warpPower.on .pauseIcon{display:block}
-#warpPower:hover,#warpPower.on{background:var(--sky);color:#17200c;border-color:#dfff84;box-shadow:0 0 0 10px #212a14,0 0 0 11px #506b25}
-#warpPower.on{box-shadow:0 0 0 8px #212b17}
-#warpPower.on:hover{background:#d6ff88}
-#warpPower .orbit{position:absolute;inset:-11px;width:calc(100% + 22px);height:calc(100% + 22px);pointer-events:none;opacity:0;color:#a8d64e;animation:orbit-turn 8s linear infinite paused;transition:opacity .42s ease}
-#warpPower .orbit path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;vector-effect:non-scaling-stroke}
-#warpPower.on .orbit{opacity:.82;animation-play-state:running}
-#warpState{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.navGroup{margin-bottom:12px}
+.navLabel{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:#7b8478;font-weight:650;padding:0 12px 5px}
+.navGroup.navSettings{margin-top:auto;padding-top:10px}
+#zapHero{text-align:center;padding:2px 0 4px}
+#zapSignal{display:grid;place-items:center;padding:12px 0 16px}
+#zapHero #startZ{display:flex;width:clamp(112px,16vh,150px);aspect-ratio:1;border-radius:32%;background:radial-gradient(circle at 30% 25%,#2c3329,#191d19 72%);border:1px solid #4d5941;color:#d6dbd0;box-shadow:0 0 0 12px #141a12,0 0 0 13px #2a3326,0 18px 34px #0006,inset 0 1px 0 #ffffff14;position:relative;transition:background .28s ease,color .2s ease,border-color .28s ease,box-shadow .32s ease}
+#zapHero #startZ svg{width:44%;height:44%;stroke-width:2.2}
+#zapHero #startZ .zapStop{display:none}
+#zapHero #startZ.on .zapPlay{display:none}
+#zapHero #startZ.on .zapStop{display:block}
+#zapHero #startZ:hover,#zapHero #startZ.on{background:linear-gradient(145deg,#d8ff7e,#a9e13c);color:#13200a;border-color:#e6ffa0;box-shadow:0 0 0 12px #1c2513,0 0 0 13px #5a772a,0 16px 38px #0007,inset 0 1px 0 #ffffff80}
+#zapHero #startZ::after{content:"";position:absolute;inset:-13px;border-radius:34%;border:1.5px dashed #3a4530;pointer-events:none;transition:border-color .3s ease}
+#zapHero #startZ.on::after{border-color:#8fba46;animation:zap-spin 14s linear infinite}
+@keyframes zap-spin{to{transform:rotate(360deg)}}
+#zapState{font-size:20px}
+#zapDesc{margin-top:5px;font-size:13px;color:var(--muted)}
+#zapPicker{max-width:520px;margin:18px auto 0;text-align:left;background:#141814;border:1px solid #29302a;border-radius:14px;padding:14px 16px}
+#zapPicker>label{display:block;margin:0 0 8px;font-size:12px;color:#98a394;font-weight:600;letter-spacing:.02em}
+.zapSelectLine{display:flex;align-items:center;gap:9px}
+.zapSelectLine .selectBox{flex:1;min-width:0}
+.zapPath{margin:9px 0 0;font-size:12px;color:#7f8a7e;overflow-wrap:anywhere}
+#zapHero #hint{max-width:560px;margin:12px auto 0;min-height:19px;font-size:13px;color:var(--muted)}
+#zap #conflict{margin-bottom:14px}
+#zap .zapCard{padding:20px 22px;margin-bottom:14px}
+#zap .zapHead{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#zap .zapHead h3{font-size:16px}
+#zap .zapCard p{font-size:13px}
+#zap .zapSettingsHead{margin-bottom:6px}
+#zap #flowInfo{margin:10px 0 0}
+#zap #flowInstall{margin-top:14px}
+#zap #zapServiceCard p{margin-top:8px}
+#zap #zapServiceCard .controls{margin-top:14px}
+
+#warpHero{text-align:center;padding:2px 0 6px}
+.awgModes{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:left}
+.awgModes button{display:flex;align-items:center;gap:10px;padding:12px 14px;background:#141814;border:1px solid #2a3229;border-radius:14px;color:#c6ccc3;min-width:0}
+.awgModes button svg{width:22px;height:22px;flex:none;color:#9fb094}
+.awgModes button span{display:flex;flex-direction:column;min-width:0}
+.awgModes b{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.awgModes small{font-size:11px;color:#8e998c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.awgModes button:hover{background:#1c231a;border-color:#3c4a34}
+.awgModes button.active{background:#222c17;border-color:#658237;color:var(--sky)}
+.awgModes button.active small{color:#a8c77c}
+.awgModes button.active svg{color:var(--sky)}
+#warpSignal{display:grid;place-items:center;padding:26px 0 20px}
+.awgSwitch{position:relative;display:flex;align-items:center;width:264px;height:112px;border-radius:999px;background:linear-gradient(180deg,#1a1f1a,#141813);border:1px solid #333d31;box-shadow:inset 0 2px 12px #0008,0 0 0 10px #12160f,0 0 0 11px #222a1f,0 16px 30px #0006;padding:0;overflow:hidden;transition:background .3s ease,border-color .3s ease,box-shadow .3s ease}
+.awgSwitch:hover{background:linear-gradient(180deg,#1f251d,#171c15);border-color:#4b5a40}
+.awgSwitch .awgKnob{position:absolute;left:10px;top:10px;width:90px;height:90px;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 30% 25%,#3a4336,#20261f 75%);border:1px solid #4a5641;color:#c9d1c3;transition:transform .32s cubic-bezier(.22,1.2,.36,1),background .3s ease,color .3s ease;z-index:1}
+.awgSwitch .awgKnob svg{width:42px;height:42px;stroke-width:1.9}
+.awgSwitch .awgOff,.awgSwitch .awgOn{position:absolute;top:50%;transform:translateY(-50%);font-size:13px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:#7f8b7c;transition:opacity .2s ease,color .2s ease}
+.awgSwitch .awgOff{left:122px}
+.awgSwitch .awgOn{left:34px;opacity:0;color:#cfe89c}
+.awgSwitch.on{background:linear-gradient(180deg,#2e3f1c,#222f15);border-color:#7da043;box-shadow:inset 0 2px 10px #0006,0 0 0 10px #1a2311,0 0 0 11px #465d25,0 16px 34px #0007}
+.awgSwitch.on .awgKnob{transform:translateX(154px);background:radial-gradient(circle at 30% 25%,#e6ff9d,#b6ea4c 70%);border-color:#ecffb0;color:#16240a}
+.awgSwitch.on .awgOff{opacity:0}
+.awgSwitch.on .awgOn{opacity:1;color:#cfe89c}
+#warpState{font-size:20px}
 #warpDesc{margin-top:5px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#warp form button{height:41px}
 #warpCard{margin-bottom:14px}
 #warpEmpty{height:auto;min-height:130px}
-#warp .smallNote{margin:10px 2px 4px}
-#warpInfo{margin:12px 2px 0;color:var(--sky)}
-#warp .line{margin:18px 0 10px}
-#warp #warpRow .small:last-child{font-size:22px;padding:4px 11px}
-#warp #warpRow .server{cursor:default}
-@media(max-height:660px){#warpSignal{padding:30px 0 28px}}
-@media(max-width:900px){#warp form button{padding-inline:12px}}
 #warpCard .server{display:flex;align-items:center}
 #warpCard:has(#warpEmpty:not([hidden])){background:none;border:0;padding:0}
+#warp #warpRow .small:last-child{font-size:22px;padding:4px 11px}
+#warp #warpRow .server{cursor:default}
+.awgCard p:first-child{margin-top:0}
+.awgFields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:16px 0 18px}
+.awgField{display:flex;flex-direction:column;gap:6px;min-width:0}
+.awgFieldWide{grid-column:1/-1}
+.awgField label{display:block;margin:0;font-size:13px;color:#cfd6cc;font-weight:600}
+.awgField .settingInput{width:100%;height:44px;font-size:14px}
+.awgField small{font-size:12px;color:#8b9689;line-height:1.4}
+.awgField .selectBox{width:100%}
+.awgField .selectButton{padding:11px 12px}
+.awgGenerate{width:100%;height:48px;font-size:15px;border-radius:12px}
+#awgImport .awgImportForm{display:block}
+#awgImport textarea{width:100%;height:130px;white-space:pre;margin-bottom:10px;font-size:13px;line-height:1.5}
+#awgImport .controls{gap:9px}
+#awgImport .controls .primary{margin-left:auto}
+#warpInfo{margin:12px 2px 0;color:var(--sky)}
+#awgCreate .link{margin-top:12px}
+#warp .smallNote{margin:12px 0 0}
+#warp form button{height:41px}
+@media(max-width:760px){.awgModes{grid-template-columns:1fr}}
+@media(max-height:660px){#zapSignal{padding:8px 0 10px}#warpSignal{padding:18px 0 14px}}

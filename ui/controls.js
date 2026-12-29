@@ -29,6 +29,7 @@ function renderZapSettings(){
  $('zapSettingsHint').textContent=flow?'Изменения применяются к службе zapret.':'Сначала установите Flowseal.';
  const svc=live?.service,active=live?.zap;
  $('zapServiceInfo').textContent=svc===4?(active?'Служба zapret работает с вашей стратегией.':'Служба zapret работает с внешней или другой стратегией.'):(svc===1||svc===2||svc===3)?(svc===1?'Служба zapret установлена и остановлена.':'Служба zapret меняет состояние.'):'Служба zapret не установлена.';
+ $('zapServiceBadge').textContent=svc===4?(active?'Работает':'Занята'):svc===1?'Остановлена':svc>1?'Меняется':'Не установлена';
 }
 function renderExtra(){
  renderZapSettings();
@@ -66,17 +67,17 @@ function initializeZapExtras(){
 function paintWarp(){
  const has=!!db.hasWarp,s=live||{},info=db.warpProfile||{},blocked=!!s.vpn&&!s.warp,locked=!!s.vpn||!!window.generating;
  $('warpRow').hidden=!has;$('warpEmpty').hidden=has;
- $('warpMeta').textContent=has?[info.kind||'AWG 2.0',info.endpoint].filter(Boolean).join('  ·  '):'';
+ $('warpMeta').textContent=has?[info.kind||'AWG 2.0',info.endpoint,info.mtu?'MTU '+info.mtu:''].filter(Boolean).join('  ·  '):'';
  $('warpRow').title=info.endpoint||'';
  $('warpPower').disabled=!has||blocked||!!window.generating;
  $('warpPower').classList.toggle('on',!!s.warp);
- $('warpPower').setAttribute('aria-pressed',String(!!s.warp));
- $('warpPower').setAttribute('aria-label',s.warp?'Отключить':'Подключить');
- $('warpPower').title=s.warp?'Отключить':'Подключить';
+ $('warpPower').setAttribute('aria-checked',String(!!s.warp));
+ $('warpPower').setAttribute('aria-label',s.warp?'Отключить AWG 2.0':'Подключить AWG 2.0');
+ $('warpPower').title=s.warp?'Отключить AWG 2.0':'Подключить AWG 2.0';
  $('warpState').textContent=s.warp?'Подключено':has?'Профиль готов':'Нет профиля';
  $('warpDesc').textContent=blocked?'Сначала отключите текущий VPN.':s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20808'):has?(db.warpTun?'TUN · системный туннель':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808'):'Создайте профиль или импортируйте .conf';
- $('generate').textContent=has?'Создать заново':'Создать профиль';
- for(const id of ['generate','import','warpPaste','warpAdd','warpInput'])$(id).disabled=locked;
+ $('generate').textContent=has?'Создать заново':'Создать профиль AWG 2.0';
+ for(const id of ['generate','import','warpPaste','warpAdd','warpInput','awgMtu','awgKeepalive','awgMask'])$(id).disabled=locked;
  for(const id of ['export','forget'])$(id).disabled=!has||locked;
  for(const id of ['warpTun','warpProxy','warpSysProxy'])$(id).disabled=locked;
  $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!db.prefs?.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!db.prefs?.warp_system_proxy);
@@ -112,10 +113,16 @@ function initializeExtras(){
   if(db.warpTun&&!db.admin)return wantTun(true);
   if(db.warpTun)return ask('Запустить AWG 2.0?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));
   act('warpOn')};
- $('generate').onclick=()=>ask(db.hasWarp?'Создать профиль AWG 2.0 заново?':'Создать профиль AWG 2.0?','GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0. Продолжая, вы принимаете условия Cloudflare.'+(db.hasWarp?' Старый профиль будет заменён.':''),async()=>{
-  window.generating=true;paintWarp();$('warpInfo').textContent='Регистрация в Cloudflare…';
-  const ok=await act('warpGenerate','accepted');window.generating=false;paintWarp();$('warpInfo').textContent=ok?'Профиль AWG 2.0 готов к подключению.':'Профиль не изменён. Проверьте сеть или вставьте готовый .conf.'
+ $('generate').onclick=()=>{
+  const mtu=Number($('awgMtu').value),keepalive=Number($('awgKeepalive').value),mask=$('awgMask').value;
+  if(!Number.isInteger(mtu)||mtu<576||mtu>9000)return note('MTU должен быть от 576 до 9000');
+  if(!Number.isInteger(keepalive)||keepalive<0||keepalive>65535)return note('Keepalive должен быть от 0 до 65535');
+  const options=JSON.stringify({mtu,keepalive,mask});
+  ask(db.hasWarp?'Создать профиль AWG 2.0 заново?':'Создать профиль AWG 2.0?','GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0 с выбранными MTU, keepalive и маской I1. Продолжая, вы принимаете условия Cloudflare.'+(db.hasWarp?' Старый профиль будет заменён.':''),async()=>{
+   window.generating=true;paintWarp();$('warpInfo').textContent='Регистрация в Cloudflare…';
+   const ok=await act('warpGenerate',options);window.generating=false;paintWarp();$('warpInfo').textContent=ok?'Профиль AWG 2.0 готов к подключению.':'Профиль не изменён. Проверьте сеть или вставьте готовый .conf.'
   });
+ };
  $('import').onclick=()=>db.hasWarp?ask('Заменить профиль?','Текущий профиль будет заменён после проверки файла.',()=>act('warpImport')):act('warpImport');
  $('export').onclick=()=>ask('Сохранить профиль на диск?','Файл содержит приватный ключ в открытом виде. Храните его в безопасном месте.',()=>act('warpExport'));
  $('forget').onclick=()=>ask('Удалить профиль AWG 2.0?','Удаляется только локальный профиль GoRe.',()=>act('warpDelete'));

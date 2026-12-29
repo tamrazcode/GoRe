@@ -1411,7 +1411,7 @@ dependencies = [
 
 [[package]]
 name = "gore"
-version = "0.2.14"
+version = "0.2.15"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -5629,4 +5629,5 @@ dependencies = [
  "syn 3.0.10",
  "winnow 1.0.5",
 ]
+
 

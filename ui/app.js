@@ -90,8 +90,12 @@ function paint(){
  $('conflict').hidden=!(service&&!s.zap);
  $('zs').textContent='Работает внешняя служба zapret';
  $('service').disabled=flowBusy;
- $('startZ').textContent=s.zap?'Остановить':'Запустить';
- $('startZ').disabled=flowBusy||(!s.zap&&(s.service>1||s.external||!db.strategy));
+ const external=service&&!s.zap;
+ $('startZ').classList.toggle('on',!!s.zap);
+ $('startZ').setAttribute('aria-label',s.zap?'Остановить Zapret':'Запустить Zapret');$('startZ').title=s.zap?'Остановить Zapret':'Запустить Zapret';
+ $('startZ').disabled=flowBusy||(!s.zap&&(s.service>1||s.external||external||!db.strategy||!db.flowVersion||!db.admin));
+ $('zapState').textContent=s.zap?'Zapret работает':external?'Служба zapret занята':s.service>1||s.external?'Внешняя служба zapret':!db.flowVersion?'Flowseal ещё не установлен':!db.admin?'Нужны права администратора':'Zapret выключен';
+ $('zapDesc').textContent=s.zap?'Стратегия «'+(db.strategy||'').replace(/\.bat$/,'')+'» работает через службу zapret':external?'В службе zapret запущена другая стратегия':s.service>1||s.external?'Остановите внешнюю службу, чтобы запустить стратегию GoRe':!db.flowVersion?'Скачайте Flowseal, чтобы включить обход':!db.admin?'Перезапустите GoRe от имени администратора':'Нажмите кнопку, чтобы включить обход блокировок';
  $('strategy').disabled=flowBusy||!!s.zap||!db.strategy;
  $('hint').textContent=s.zap?'Стратегия работает через службу zapret.':s.external?'Завершите сторонний winws перед запуском.':!db.flowVersion?'Дождитесь установки Flowseal.':!db.admin?'Для запуска стратегии откройте GoRe от имени администратора.':'GoRe установит выбранную стратегию службой zapret и запустит её.';
  $('custom').textContent=s.vpn?'Отключить VPN':'Запустить JSON';$('custom').disabled=!s.vpn&&!db.custom;

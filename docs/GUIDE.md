@@ -16,7 +16,7 @@ GoRe загружает ZIP из последнего стабильного р�
 
 ## AWG 2.0
 
-Кнопка «Создать профиль» использует [wgcf 2.3.1](https://github.com/ViRb3/wgcf/releases/tag/v2.3.1): после подтверждения [условий Cloudflare](https://www.cloudflare.com/application/terms/) GoRe регистрирует устройство и собирает конфиг AmneziaWG 2.0. В него входят Jc = 6, Jmin = 10, Jmax = 50, S1–S4 = 0, H1–H4 = 1–4 и маска I1 в виде QUIC Initial, как в WARP-генераторе, а узел выбирается случайно из того же пула адресов и портов Cloudflare. Подключение идёт через sing-box-lx 1.14.11 с поддержкой AWG.
+Кнопка «Создать профиль» использует [wgcf 2.3.1](https://github.com/ViRb3/wgcf/releases/tag/v2.3.1): после подтверждения [условий Cloudflare](https://www.cloudflare.com/application/terms/) GoRe регистрирует устройство и собирает конфиг AmneziaWG 2.0. Перед созданием можно задать MTU, PersistentKeepalive и маску первого пакета: QUIC Initial (как в WARP-генераторе), SIP INVITE или без маски. В конфиг входят Jc = 6, Jmin = 10, Jmax = 50, S1–S4 = 0 и H1–H4 = 1–4, а узел выбирается случайно из того же пула адресов и портов Cloudflare. Подключение идёт через sing-box-lx 1.14.11 с поддержкой AWG.
 
 Импорт принимает `.conf` AmneziaWG и обычного WireGuard с одним узлом: вставьте текст в поле импорта или выберите файл. Параметры Jc/Jmin/Jmax, S1–S4, H1–H4, I1–I5 и ключи AWG 3.x переносятся в ядро как есть. MASQUE не поддерживается.
 

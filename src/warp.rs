@@ -13,6 +13,57 @@ use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 /// Маска первого пакета (QUIC Initial), как в WARP-генераторе.
 const DEFAULT_I1: &str = include_str!("warp_i1.txt");
+/// Пара масок I1/I2 с SIP-запросом из того же генератора.
+const SIP_MASK: &str = include_str!("warp_sip.txt");
+
+#[derive(Clone)]
+pub struct Options {
+    pub mtu: u16,
+    pub keepalive: u32,
+    pub mask: String,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            mtu: 1280,
+            keepalive: 25,
+            mask: "quic".into(),
+        }
+    }
+}
+
+impl Options {
+    /// Принимает JSON из интерфейса. Пустая строка и `accepted` дают параметры
+    /// по умолчанию — так работают и старые вызовы.
+    pub fn from_arg(arg: &str) -> Res<Self> {
+        let arg = arg.trim();
+        if arg.is_empty() || arg == "accepted" {
+            return Ok(Self::default());
+        }
+        let v: Value = serde_json::from_str(arg).map_err(|_| "Некорректные параметры генерации")?;
+        let mut o = Self::default();
+        if let Some(mtu) = v["mtu"].as_u64() {
+            if !(576..=9000).contains(&mtu) {
+                return Err("MTU должен быть от 576 до 9000".into());
+            }
+            o.mtu = mtu as u16;
+        }
+        if let Some(k) = v["keepalive"].as_u64() {
+            if k > 65535 {
+                return Err("Keepalive должен быть от 0 до 65535".into());
+            }
+            o.keepalive = k as u32;
+        }
+        if let Some(m) = v["mask"].as_str() {
+            if !matches!(m, "quic" | "sip" | "none") {
+                return Err("Неизвестная маска I1".into());
+            }
+            o.mask = m.to_string();
+        }
+        Ok(o)
+    }
+}
 
 fn run(dir: &Path, args: &[&str]) -> Res<()> {
     let exe = std::env::current_exe().unwrap().with_file_name("wgcf.exe");
@@ -367,22 +418,41 @@ fn pick_endpoint(seed: &mut u64) -> (String, u16) {
     (host, port)
 }
 
-fn awg_conf(p: &Profile) -> String {
-    format!(
+fn awg_conf(p: &Profile, mask: &str) -> String {
+    let mut s = format!(
         "[Interface]\nPrivateKey = {}\nAddress = {}\nDNS = 1.1.1.1, 1.0.0.1\nMTU = {}\n\
-         Jc = 6\nJmin = 10\nJmax = 50\nS1 = 0\nS2 = 0\nS3 = 0\nS4 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n\
-         I1 = {}\n\n[Peer]\nPublicKey = {}\nAllowedIPs = {}\nEndpoint = {}\nPersistentKeepalive = 25\n",
+         Jc = 6\nJmin = 10\nJmax = 50\nS1 = 0\nS2 = 0\nS3 = 0\nS4 = 0\nH1 = 1\nH2 = 2\nH3 = 3\nH4 = 4\n",
         p.private,
         p.addresses.join(", "),
         p.mtu,
-        DEFAULT_I1.trim(),
+    );
+    match mask {
+        "sip" => {
+            s.push_str(SIP_MASK.trim_end());
+            s.push('\n');
+        }
+        "none" => {}
+        _ => {
+            s.push_str("I1 = ");
+            s.push_str(DEFAULT_I1.trim());
+            s.push('\n');
+        }
+    }
+    s.push_str(&format!(
+        "\n[Peer]\nPublicKey = {}\nAllowedIPs = {}\nEndpoint = {}\n",
         p.public,
         p.allowed.join(", "),
         endpoint_text(&p.host, p.port),
-    )
+    ));
+    if let Some(k) = p.keepalive.as_u64() {
+        if k > 0 {
+            s.push_str(&format!("PersistentKeepalive = {k}\n"));
+        }
+    }
+    s
 }
 
-pub fn generate() -> Res<String> {
+pub fn generate(opts: Options) -> Res<String> {
     let tmp = tempfile::Builder::new()
         .prefix("gore-wg-")
         .tempdir()
@@ -400,7 +470,9 @@ pub fn generate() -> Res<String> {
     let (host, port) = pick_endpoint(&mut seed);
     profile.host = host;
     profile.port = port;
-    Ok(awg_conf(&profile))
+    profile.mtu = opts.mtu;
+    profile.keepalive = json!(opts.keepalive);
+    Ok(awg_conf(&profile, &opts.mask))
 }
 
 #[cfg(test)]
@@ -513,7 +585,7 @@ fn generated_conf_roundtrip() {
     let (host, port) = pick_endpoint(&mut 42);
     p.host = host;
     p.port = port;
-    let text = awg_conf(&p);
+    let text = awg_conf(&p, "quic");
     assert!(text.contains("Jc = 6"));
     assert!(text.contains("Jmin = 10"));
     assert!(text.contains("Jmax = 50"));
@@ -525,4 +597,37 @@ fn generated_conf_roundtrip() {
     assert_eq!(summary(&text)["kind"], "AWG 2.0");
     check_with_bundled(&config(&text, true).unwrap(), "generated");
     check_with_bundled(&config(&text, false).unwrap(), "generated proxy");
+
+    let sip = awg_conf(&p, "sip");
+    assert!(sip.contains("I1 = <b 0x494e"));
+    assert!(sip.contains("I2 = <b 0x"));
+    assert_eq!(summary(&sip)["kind"], "AWG 2.0");
+    check_with_bundled(&config(&sip, false).unwrap(), "generated sip");
+
+    let none = awg_conf(&p, "none");
+    assert!(!none.contains("I1 ="));
+    check_with_bundled(&config(&none, false).unwrap(), "generated no mask");
+
+    let mut custom = p;
+    custom.mtu = 1380;
+    custom.keepalive = json!(40);
+    let text = awg_conf(&custom, "quic");
+    assert!(text.contains("MTU = 1380"));
+    assert!(text.contains("PersistentKeepalive = 40"));
+    let c = config(&text, true).unwrap();
+    assert_eq!(c["endpoints"][0]["mtu"], 1380);
+    assert_eq!(c["endpoints"][0]["peers"][0]["persistent_keepalive_interval"], 40);
+    check_with_bundled(&c, "generated custom");
+}
+
+#[test]
+fn generation_options() {
+    let d = Options::from_arg("accepted").unwrap();
+    assert_eq!((d.mtu, d.keepalive, d.mask.as_str()), (1280, 25, "quic"));
+    let o = Options::from_arg(r#"{"mtu":1380,"keepalive":40,"mask":"sip"}"#).unwrap();
+    assert_eq!((o.mtu, o.keepalive, o.mask.as_str()), (1380, 40, "sip"));
+    assert!(Options::from_arg(r#"{"mtu":100}"#).is_err());
+    assert!(Options::from_arg(r#"{"keepalive":99999}"#).is_err());
+    assert!(Options::from_arg(r#"{"mask":"bad"}"#).is_err());
+    assert!(Options::from_arg("not json").is_err());
 }
