@@ -1,6 +1,6 @@
 {
   "productName": "GoRe",
-  "version": "0.2.13",
+  "version": "0.2.14",
   "identifier": "dev.tamrazcode.gore",
   "build": {
     "frontendDist": "ui"
@@ -53,7 +53,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEJEREVFQjNFNjkzMjJCMTkKUldRWkt6SnBQdXZldllLQTF3M1ZJek03ZEdsb0ZoaWhoR3NMa2JkNjBxUnJ4L29tQ2lpbERpcmEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEY5M0FEOTlDRTNENzYxODEKUldTQllkZmpuTms2K1pLUFZNd2R6anZpRjIreGlCTnptZU1YM09wWGRuU1MxWlhpTThML1JyN28K",
       "endpoints": [
         "https://raw.githubusercontent.com/tamrazcode/GoRe/main/release/latest.json"
       ],
@@ -63,3 +63,4 @@
     }
   }
 }
+

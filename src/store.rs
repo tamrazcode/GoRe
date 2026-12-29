@@ -175,7 +175,7 @@ let (flag,label)=match country_flag(&name){Some((f,s))=>(Some(f),s),None=>(None,
 let group=if e.source.is_empty(){None}else{let next=groups.len();Some(*groups.entry(e.source.clone()).or_insert(next))};
 json!({"label":label,"name":name,"flag":flag,"group":group,"kind":o["type"],"transport":o["transport"]["type"],"tls":if o["tls"]["reality"].is_object(){"Reality"}else if o["tls"].is_object(){"TLS"}else{""},"sub":url::Url::parse(&e.source).ok().and_then(|u|u.host_str().map(str::to_owned))})
 }).collect::<Vec<_>>();
-        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun})
+        json!({"rows":rows,"selected":self.selected,"tun":self.tun,"folder":self.folder,"strategy":self.strategy,"custom":self.custom,"xray":self.xray,"prefs":self.prefs,"hasWarp":!self.warp.is_empty(),"warpTun":self.warp_tun,"warpProfile":crate::warp::summary(&self.warp)})
     }
     pub fn merge(&mut self, source: String, body: &str) -> Res<String> {
         let lines = links::lines(body);

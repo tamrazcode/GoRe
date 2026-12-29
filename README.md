@@ -2,7 +2,7 @@
   <img src="ui/logo.svg" width="88" alt="Логотип GoRe">
 </p>
 <h1 align="center">GoRe</h1>
-<p align="center">VPN, Cloudflare WARP и Zapret для Windows 10 и 11</p>
+<p align="center">VPN, AWG 2.0 для Cloudflare WARP и Zapret для Windows 10 и 11</p>
 <p align="center">
   <a href="https://github.com/tamrazcode/GoRe/releases/download/v0.2.13/GoRe_0.2.13_x64-setup.exe"><strong>Скачать для Windows x64</strong></a>
   · <a href="https://github.com/tamrazcode/GoRe/releases">Все версии</a>
@@ -16,7 +16,7 @@
 Скачайте и запустите файл **GoRe_0.2.13_x64-setup.exe**. Установщик не имеет сертификата Windows Authenticode. При первом запуске GoRe отдельно загрузит [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases).
 
 - **VPN.** Вставьте ссылку на сервер или HTTPS-подписку, нажмите «Добавить», выберите сервер и нажмите кнопку питания. Поддерживаются VLESS (включая XHTTP), Trojan, Shadowsocks, Hysteria2, VMess и TUIC v5. Для XHTTP GoRe сам использует встроенный Xray. Серверы из подписок сгруппированы по отдельным карточкам подписок, а добавленные вручную — отдельно. Для VPN нужна своя подписка или сервер.
-- **WARP.** На вкладке WARP создайте профиль или импортируйте файл WireGuard `.conf`. При генерации потребуется принять условия Cloudflare.
+- **AWG 2.0.** На вкладке AWG 2.0 нажмите «Создать профиль»: GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0 с маскировкой I1. Хорошо работает и импорт: вставьте содержимое `.conf` от WARP-генератора в поле или выберите файл. Профили AmneziaWG (2.0 и 3.x) и обычного WireGuard подключаются через sing-box с поддержкой AWG.
 - **Zapret.** Выберите стратегию и нажмите «Запустить»: GoRe установит её как службу Windows zapret и запустит, а кнопка «Остановить» остановит службу. Если в Windows уже работает другая служба zapret, сначала остановите её.
 
 По умолчанию GoRe открывает локальный HTTP/SOCKS5-прокси на `127.0.0.1:20808`. Укажите этот адрес в нужной программе. Чтобы направлять трафик Windows через туннель, выберите **TUN** и подтвердите запрос прав администратора.
@@ -29,9 +29,9 @@ GoRe работает в системном трее: крестик свора�
 
 ![Правила раздельного туннелирования](docs/routes.png)
 
-| Zapret | WARP |
+| Zapret | AWG 2.0 |
 | --- | --- |
-| [![Управление стратегиями Flowseal](docs/zapret.png)](docs/zapret.png) | [![Создание и импорт WARP](docs/warp.png)](docs/warp.png) |
+| [![Управление стратегиями Flowseal](docs/zapret.png)](docs/zapret.png) | [![Создание и импорт AWG 2.0](docs/warp.png)](docs/warp.png) |
 
 На снимках показаны демонстрационные профили. Статус «Подключено» означает, что запущен процесс подключения. Доступность сервера проверяйте отдельно.
 

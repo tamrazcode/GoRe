@@ -93,7 +93,7 @@ pub fn tray_update(app:AppHandle,view:View)->Res<()>{
 fn update(app:&AppHandle,v:View)->tauri::Result<()>{
  let Some(tray)=app.tray_by_id("gore")else{return Ok(())};
  let zap=v.zap||v.service||v.external;
- let state=if v.warp{"WARP"}else if v.vpn{"VPN"}else{""};
+ let state=if v.warp{"AWG 2.0"}else if v.vpn{"VPN"}else{""};
  let mut names=vec![];if !state.is_empty(){names.push(state)}if zap{names.push("Zapret")}
  let info=if names.is_empty(){"Нет активных процессов".to_string()}else{names.join(" + ")};
  let menu=Menu::new(app)?;
@@ -112,7 +112,7 @@ fn update(app:&AppHandle,v:View)->tauri::Result<()>{
  sub.append(&item(app,"servers","Все серверы…",true)?)?;
  menu.append(&sub)?;
  }
- menu.append(&item(app,"warp",if v.warp{"Отключить WARP"}else if v.has_warp{"Подключить WARP"}else{"Настроить WARP…"},!v.vpn||v.warp)?)?;
+ menu.append(&item(app,"warp",if v.warp{"Отключить AWG 2.0"}else if v.has_warp{"Подключить AWG 2.0"}else{"Настроить AWG 2.0…"},!v.vpn||v.warp)?)?;
  menu.append(&item(app,"zap",if v.zap{"Остановить Zapret"}else if v.service{"Остановить службу Zapret…"}else if v.external||!v.has_zap{"Открыть Zapret…"}else{"Запустить Zapret…"},true)?)?;
  menu.append(&PredefinedMenuItem::separator(app)?)?;
  menu.append(&item(app,"settings","Настройки",true)?)?;
@@ -135,4 +135,3 @@ fn tray_icon_colors(){
  tint_tray(&mut on,true);
  assert_eq!(&on[0..3],&[198,246,91]);
 }
-

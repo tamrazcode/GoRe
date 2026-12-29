@@ -84,7 +84,7 @@ function paint(){
  syncTray();
  paintWarp();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
  $('state').textContent=s.vpn?'Подключено':'Не подключено';
- $('desc').textContent=s.warp?'Cloudflare WARP · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
+ $('desc').textContent=s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
  $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');$('power').title=s.vpn?'Отключить':'Подключить';
  $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
  $('conflict').hidden=!(service&&!s.zap);

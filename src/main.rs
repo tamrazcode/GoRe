@@ -233,13 +233,13 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         "warpImport" => app
             .dialog()
             .file()
-            .add_filter("WireGuard", &["conf"])
+            .add_filter("AmneziaWG / WireGuard", &["conf"])
             .blocking_pick_file(),
         "warpExport" => app
             .dialog()
             .file()
-            .set_file_name("GoRe-WARP.conf")
-            .add_filter("WireGuard", &["conf"])
+            .set_file_name("GoRe-AWG.conf")
+            .add_filter("AmneziaWG / WireGuard", &["conf"])
             .blocking_save_file(),
         "custom" => app
             .dialog()
@@ -319,7 +319,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             }
             "warp" => {
                 if i != 0 && d.warp.is_empty() {
-                    return Err("Сначала создайте профиль WARP".into());
+                    return Err("Сначала создайте профиль AWG 2.0".into());
                 }
                 d.prefs.warp = i != 0;
                 if i != 0 {
@@ -364,7 +364,7 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
 
         "warpGenerate" => {
             d.warp = generated.ok_or("Подтвердите условия Cloudflare")?;
-            msg = "Профиль WARP создан".into()
+            msg = "Профиль AWG 2.0 создан".into()
         }
         "warpMode" => {d.warp_tun = arg == "tun";d.prefs.warp_system_proxy=arg=="system";},
         "warpImport" => {
@@ -372,6 +372,10 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
                 d.warp = warp::read(std::path::Path::new(&p))?;
                 msg = "Профиль импортирован".into()
             }
+        }
+        "warpAdd" => {
+            d.warp = warp::normalize(&arg)?;
+            msg = "Профиль импортирован".into()
         }
         "warpExport" if !d.warp.is_empty() => {
             if let Some(p) = picked {

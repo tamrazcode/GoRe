@@ -150,3 +150,32 @@ main{padding-bottom:0}
 main > section:not(#home){scrollbar-width:thin;padding-bottom:16px}
 
 #zap .zapFolder{margin-bottom:12px}#zap .zapFolder p{min-width:0;margin:0}#zap .zapFolder button{flex:none}
+
+#warpHero{text-align:center;flex:none;padding-bottom:21px}
+#warpHero .seg{margin:0 auto}
+#warpSignal{display:grid;place-items:center;padding:34px 0 30px}
+#warpPower{display:flex;width:clamp(104px,15.2vh,142px);aspect-ratio:1;border-radius:50%;background:#202520;border:1px solid #465043;color:#c5c6ce;box-shadow:0 0 0 10px #151a13,0 0 0 11px #2a3326,0 9px 22px #0005;position:relative;margin:0;isolation:isolate;transition:background .28s ease,color .2s ease,border-color .28s ease,box-shadow .32s ease}
+#warpPower svg{width:47px;height:47px;stroke-width:4}
+#warpPower .pauseIcon{display:none;stroke-width:6}
+#warpPower.on .powerIcon{display:none}
+#warpPower.on .pauseIcon{display:block}
+#warpPower:hover,#warpPower.on{background:var(--sky);color:#17200c;border-color:#dfff84;box-shadow:0 0 0 10px #212a14,0 0 0 11px #506b25}
+#warpPower.on{box-shadow:0 0 0 8px #212b17}
+#warpPower.on:hover{background:#d6ff88}
+#warpPower .orbit{position:absolute;inset:-11px;width:calc(100% + 22px);height:calc(100% + 22px);pointer-events:none;opacity:0;color:#a8d64e;animation:orbit-turn 8s linear infinite paused;transition:opacity .42s ease}
+#warpPower .orbit path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;vector-effect:non-scaling-stroke}
+#warpPower.on .orbit{opacity:.82;animation-play-state:running}
+#warpState{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#warpDesc{margin-top:5px;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#warp form button{height:41px}
+#warpCard{margin-bottom:14px}
+#warpEmpty{height:auto;min-height:130px}
+#warp .smallNote{margin:10px 2px 4px}
+#warpInfo{margin:12px 2px 0;color:var(--sky)}
+#warp .line{margin:18px 0 10px}
+#warp #warpRow .small:last-child{font-size:22px;padding:4px 11px}
+#warp #warpRow .server{cursor:default}
+@media(max-height:660px){#warpSignal{padding:30px 0 28px}}
+@media(max-width:900px){#warp form button{padding-inline:12px}}
+#warpCard .server{display:flex;align-items:center}
+#warpCard:has(#warpEmpty:not([hidden])){background:none;border:0;padding:0}

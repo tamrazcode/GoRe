@@ -43,8 +43,6 @@ function renderExtra(){
   const row=el('div','','ruleRow'),detail=el('span',value),del=el('button','Удалить','small');
   detail.prepend(el('small',labels[kind]));del.onclick=()=>act('ruleRemove','',i);row.append(detail,del);$('rules').append(row)
  });
- $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!p.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!p.warp_system_proxy);
- $('export').hidden=$('forget').hidden=!db.hasWarp;$('generate').textContent=db.hasWarp?'Создать заново':'Создать профиль';
 }
 function initializeZapExtras(){
  $('zapDialogClose').onclick=()=>$('zapDialog').close();
@@ -66,11 +64,22 @@ function initializeZapExtras(){
  $('zapServiceStatus').onclick=()=>zapAct('serviceStatus');
 }
 function paintWarp(){
- $('warpPower').disabled=!db.hasWarp||!!live.vpn&&!live.warp;
- $('warpPower').textContent=live.warp?'Отключить':'Подключить';
- $('warpState').textContent=live.warp?'Подключено':db.hasWarp?'Профиль готов':'Не подключено';
- $('warpDesc').textContent=live.vpn&&!live.warp?'Сначала отключите текущий VPN.':db.warpTun?'Туннель для Windows с правилами из раздела «Маршруты».':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808';
- for(const id of ['generate','import','export','forget','warpTun','warpProxy','warpSysProxy'])$(id).disabled=!!live.vpn||!!window.generating;
+ const has=!!db.hasWarp,s=live||{},info=db.warpProfile||{},blocked=!!s.vpn&&!s.warp,locked=!!s.vpn||!!window.generating;
+ $('warpRow').hidden=!has;$('warpEmpty').hidden=has;
+ $('warpMeta').textContent=has?[info.kind||'AWG 2.0',info.endpoint].filter(Boolean).join('  ·  '):'';
+ $('warpRow').title=info.endpoint||'';
+ $('warpPower').disabled=!has||blocked||!!window.generating;
+ $('warpPower').classList.toggle('on',!!s.warp);
+ $('warpPower').setAttribute('aria-pressed',String(!!s.warp));
+ $('warpPower').setAttribute('aria-label',s.warp?'Отключить':'Подключить');
+ $('warpPower').title=s.warp?'Отключить':'Подключить';
+ $('warpState').textContent=s.warp?'Подключено':has?'Профиль готов':'Нет профиля';
+ $('warpDesc').textContent=blocked?'Сначала отключите текущий VPN.':s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20808'):has?(db.warpTun?'TUN · системный туннель':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808'):'Создайте профиль или импортируйте .conf';
+ $('generate').textContent=has?'Создать заново':'Создать профиль';
+ for(const id of ['generate','import','warpPaste','warpAdd','warpInput'])$(id).disabled=locked;
+ for(const id of ['export','forget'])$(id).disabled=!has||locked;
+ for(const id of ['warpTun','warpProxy','warpSysProxy'])$(id).disabled=locked;
+ $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!db.prefs?.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!db.prefs?.warp_system_proxy);
 }
 function wantTun(warp){
  if(live.vpn)return note('Сначала отключите VPN');
@@ -99,17 +108,28 @@ function initializeExtras(){
  $('terms').onclick=()=>act('terms');
  $('warpTun').onclick=()=>wantTun(true);$('warpProxy').onclick=()=>act('warpMode','proxy');$('warpSysProxy').onclick=()=>act('warpMode','system');
  $('warpPower').onclick=()=>{
- if(live.warp)return act('off');
- if(db.warpTun&&!db.admin)return wantTun(true);
- if(db.warpTun)return ask('Запустить WARP?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));
- act('warpOn')};
- $('generate').onclick=()=>ask('Создать профиль WARP?','Продолжая, вы принимаете условия Cloudflare. wgcf зарегистрирует устройство в Cloudflare. После успешной генерации старый профиль будет заменён.',async()=>{
- window.generating=true;paintWarp();$('warpInfo').textContent='Регистрация в Cloudflare…';
- const ok=await act('warpGenerate','accepted');window.generating=false;paintWarp();$('warpInfo').textContent=ok?'Профиль готов к подключению.':'Профиль не изменён. Проверьте сеть или импортируйте .conf.'
- });
+  if(live.warp)return act('off');
+  if(db.warpTun&&!db.admin)return wantTun(true);
+  if(db.warpTun)return ask('Запустить AWG 2.0?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));
+  act('warpOn')};
+ $('generate').onclick=()=>ask(db.hasWarp?'Создать профиль AWG 2.0 заново?':'Создать профиль AWG 2.0?','GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0. Продолжая, вы принимаете условия Cloudflare.'+(db.hasWarp?' Старый профиль будет заменён.':''),async()=>{
+  window.generating=true;paintWarp();$('warpInfo').textContent='Регистрация в Cloudflare…';
+  const ok=await act('warpGenerate','accepted');window.generating=false;paintWarp();$('warpInfo').textContent=ok?'Профиль AWG 2.0 готов к подключению.':'Профиль не изменён. Проверьте сеть или вставьте готовый .conf.'
+  });
  $('import').onclick=()=>db.hasWarp?ask('Заменить профиль?','Текущий профиль будет заменён после проверки файла.',()=>act('warpImport')):act('warpImport');
  $('export').onclick=()=>ask('Сохранить профиль на диск?','Файл содержит приватный ключ в открытом виде. Храните его в безопасном месте.',()=>act('warpExport'));
- $('forget').onclick=()=>ask('Удалить профиль WARP?','Удаляется только локальный профиль GoRe.',()=>act('warpDelete'));
+ $('forget').onclick=()=>ask('Удалить профиль AWG 2.0?','Удаляется только локальный профиль GoRe.',()=>act('warpDelete'));
+ $('warpPaste').onclick=async()=>{
+  try{const text=(await call('clipboard_text')).trim();if(!text)return note('В буфере обмена нет текста');$('warpInput').value=text;$('warpInput').focus()}
+  catch(err){$('warpInput').focus();note(err)}
+ };
+ $('warpForm').onsubmit=async e=>{
+  e.preventDefault();const raw=$('warpInput').value.trim();
+  if(!raw){$('warpInput').focus();return note('Вставьте содержимое .conf')}
+  const apply=async()=>{if(await act('warpAdd',raw)){$('warpInput').value='';$('warpInfo').textContent=''}};
+  if(db.hasWarp)return ask('Заменить профиль AWG 2.0?','Текущий профиль будет заменён после проверки нового .conf.',apply);
+  apply();
+ };
  for(const mode of ['off','include','exclude'])$(mode).onclick=()=>act('routeMode',mode);
  $('exe').onclick=()=>act('ruleFile');
  $('type').onchange=()=>{$('value').placeholder=['Например, firefox.exe','example.org','192.0.2.0/24','C:\\Apps\\app.exe'][$('type').selectedIndex]};

@@ -16,10 +16,10 @@ try{
  if(!(Test-Path dist/sing-box.exe)){
   $archive=Join-Path $target 'core.zip'
   New-Item -ItemType Directory -Force $target,dist | Out-Null
-  Invoke-WebRequest 'https://github.com/SagerNet/sing-box/releases/download/v1.14.9/sing-box-1.14.9-windows-amd64.zip' -OutFile $archive
-  if((Get-FileHash $archive).Hash -ne '51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1'){throw 'Invalid sing-box checksum'}
+  Invoke-WebRequest 'https://github.com/Leadaxe/sing-box-lx/releases/download/v1.14.11-lx.62/sing-box-1.14.11-lx.62-windows-amd64.zip' -OutFile $archive
+  if((Get-FileHash $archive).Hash -ne 'a4ed08af83c293c1c2b6a735a89030f81a023461f6108538e17ccd64b6ffe900'){throw 'Invalid sing-box checksum'}
   Expand-Archive $archive "$target/core" -Force
-  Copy-Item "$target/core/sing-box-1.14.9-windows-amd64/*" dist -Force
+  Copy-Item "$target/core/sing-box-1.14.11-lx.62-windows-amd64/*" dist -Force
  }
  if(!(Test-Path dist/wgcf.exe)){Invoke-WebRequest 'https://github.com/ViRb3/wgcf/releases/download/v2.3.1/wgcf_2.3.1_windows_amd64.exe' -OutFile dist/wgcf.exe}
  if((Get-FileHash dist/wgcf.exe).Hash -ne 'e222fd9443d7cb3264d825a3e86967797fc9c938507c5d93e3cc21e4aed11dcc'){throw 'Invalid wgcf checksum'}
@@ -56,3 +56,4 @@ try{
   if($LASTEXITCODE){throw 'Cargo cleanup failed'}
  }
 }
+
