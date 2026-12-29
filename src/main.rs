@@ -323,14 +323,14 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         if !win::admin() {
             return Err("Для смены DNS запустите GoRe от имени администратора".into());
         }
-        dns::apply().map_err(|_| "Не удалось применить DNS. Проверьте права администратора.")?;
+        dns::apply().map_err(|e| format!("Не удалось применить DNS: {e}"))?;
         return Ok("DNS Manima применён: 48.103.189.91 и DoH".into());
     }
     if op == "dnsReset" {
         if !win::admin() {
             return Err("Для смены DNS запустите GoRe от имени администратора".into());
         }
-        dns::google().map_err(|_| "Не удалось вернуть Google DNS. Проверьте права администратора.")?;
+        dns::google().map_err(|e| format!("Не удалось вернуть Google DNS: {e}"))?;
         return Ok("DNS возвращён на Google: 8.8.8.8 и 8.8.4.4".into());
     }
     if op == "zoff" {
