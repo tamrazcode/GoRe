@@ -279,8 +279,13 @@ pub async fn fetch(s: &str) -> Res<String> {
     }
     String::from_utf8(bytes).map_err(|_| "Нужен текст или Base64".into())
 }
+pub const VPN_PORT: u16 = 20808;
+pub const AWG_PORT: u16 = 20809;
 pub fn config(out: Value, tun: bool) -> Value {
-    let mut c = json!({"log":{"level":"warn"},"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":20808}],"outbounds":[out],"route":{"final":"vpn"}});
+    config_port(out, tun, VPN_PORT)
+}
+pub fn config_port(out: Value, tun: bool, port: u16) -> Value {
+    let mut c = json!({"log":{"level":"warn"},"inbounds":[{"type":"mixed","listen":"127.0.0.1","listen_port":port}],"outbounds":[out],"route":{"final":"vpn"}});
     if tun {
         c["inbounds"] = json!([{"type":"tun","address":["172.29.0.1/30"],"auto_route":true,"strict_route":true,"stack":"mixed"}]);
         c["dns"] = json!({"servers":[{"type":"local","tag":"local"},{"type":"https","tag":"remote","server":"1.1.1.1","detour":"vpn"}],"final":"remote"});

@@ -35,6 +35,7 @@ function renderExtra(){
  renderZapSettings();
  const p=db.prefs||{rules:[]};
  $('login').checked=!!db.login;for(const [id,key] of Object.entries(prefsMap))$(id).checked=!!p[key];
+ $('subAuto').value=String(p.sub_update_hours||0);
  $('restart').hidden=db.admin;
  for(const mode of ['off','include','exclude'])$(mode).classList.toggle('active',mode===(p.mode||'off'));
  $('routeInfo').textContent=({include:'Белый список. Только совпадения пойдут через туннель, остальные подключения напрямую.',exclude:'Чёрный список. Совпадения пойдут напрямую, остальные подключения через туннель.'})[p.mode]||'Весь трафик TUN идёт через туннель. Сохранённые правила не применяются.';
@@ -65,25 +66,42 @@ function initializeZapExtras(){
  $('zapServiceStatus').onclick=()=>zapAct('serviceStatus');
 }
 function paintWarp(){
- const has=!!db.hasWarp,s=live||{},info=db.warpProfile||{},blocked=!!s.vpn&&!s.warp,locked=!!s.vpn||!!window.generating;
+ const has=!!db.hasWarp,s=live||{},info=db.warpProfile||{},locked=!!s.warp||!!window.generating;
  $('warpRow').hidden=!has;$('warpEmpty').hidden=has;
  $('warpMeta').textContent=has?[info.kind||'AWG 2.0',info.endpoint,info.mtu?'MTU '+info.mtu:''].filter(Boolean).join('  ·  '):'';
  $('warpRow').title=info.endpoint||'';
- $('warpPower').disabled=!has||blocked||!!window.generating;
+ $('warpPower').disabled=!has||!!window.generating;
  $('warpPower').classList.toggle('on',!!s.warp);
  $('warpPower').setAttribute('aria-checked',String(!!s.warp));
  $('warpPower').setAttribute('aria-label',s.warp?'Отключить AWG 2.0':'Подключить AWG 2.0');
  $('warpPower').title=s.warp?'Отключить AWG 2.0':'Подключить AWG 2.0';
  $('warpState').textContent=s.warp?'Подключено':has?'Профиль готов':'Нет профиля';
- $('warpDesc').textContent=blocked?'Сначала отключите текущий VPN.':s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20808'):has?(db.warpTun?'TUN · системный туннель':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20808'):'Создайте профиль или импортируйте .conf';
+ $('warpDesc').textContent=s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20809'):has?(db.warpTun?'TUN · системный туннель':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20809'):'Создайте профиль или импортируйте .conf';
  $('generate').textContent=has?'Создать заново':'Создать профиль AWG 2.0';
  for(const id of ['generate','import','warpPaste','warpAdd','warpInput','awgMtu','awgKeepalive','awgMask'])$(id).disabled=locked;
  for(const id of ['export','forget'])$(id).disabled=!has||locked;
  for(const id of ['warpTun','warpProxy','warpSysProxy'])$(id).disabled=locked;
  $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!db.prefs?.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!db.prefs?.warp_system_proxy);
 }
+function paintDns(){
+ const s=live||{},on=!!s.dns,admin=!!db.admin;
+ $('dnsPower').classList.toggle('on',on);
+ $('dnsPower').setAttribute('aria-pressed',String(on));
+ $('dnsPower').setAttribute('aria-label',on?'Отключить DNS Manima':'Подключить DNS Manima');
+ $('dnsPower').title=on?'Отключить DNS Manima':'Подключить DNS Manima';
+ $('dnsPower').disabled=!!window.dnsBusy;
+ $('dnsState').textContent=on?'DNS Manima подключён':'DNS не подключён';
+ $('dnsDesc').textContent=on?'48.103.189.91 на активных адаптерах · прежние настройки вернутся при отключении':(admin?'Нажмите кнопку, чтобы прописать DNS 48.103.189.91':'Нужны права администратора — нажмите кнопку для перезапуска');
+ $('dnsPill').textContent=on?'Подключён':admin?'Выключен':'Нужен администратор';
+}
 function wantTun(warp){
- if(live.vpn)return note('Сначала отключите VPN');
+ if(warp){
+  if(live.warp)return note('Сначала отключите AWG 2.0');
+  if(live.vpn&&db.tun&&!live.custom)return note('TUN уже занят VPN. Переключите VPN на локальный или системный прокси.');
+ }else{
+  if(live.vpn)return note('Сначала отключите VPN');
+  if(live.warp&&db.warp_tun)return note('TUN уже занят AWG 2.0. Переключите AWG на прокси.');
+ }
  if(db.admin)return warp?act('warpMode','tun'):act('tun','yes');
  ask('Перезапустить GoRe от администратора?','Для TUN нужны права администратора. После подтверждения Windows приложение перезапустится в режиме TUN. Текущие процессы GoRe остановятся.',()=>act('elevate',warp?'warp':'tun'))
 }
@@ -93,23 +111,25 @@ async function autoZap(){
 async function boot(){
  record('ready');const first=!db.flowExists?checkFlow('first'):null;
  if(db.resume==='warp')page(3);
+ if(db.resume==='dns'){page(6);await act('dnsOn');return}
  if(db.resume==='admin')page(5);
  if(db.resume&&db.resume!=='startup')return;
  if(db.prefs?.vpn&&db.rows.length&&(!db.tun||db.admin))await act('on');
- else if(db.prefs?.warp&&db.hasWarp&&(!db.warpTun||db.admin))await act('warpOn');
+ if(db.prefs?.warp&&db.hasWarp&&(!db.warpTun||db.admin))await act('warpOn');
  if(first)await first;if(db.flowExists&&db.zapSettings?.autoUpdate&&!flowBusy)checkFlow('check');if(db.flowExists&&!flowBusy)await autoZap()
 }
 function initializeExtras(){
  initializeZapExtras();
  $('login').onchange=()=>act('login',$('login').checked?'yes':'no');
  for(const [id,key] of Object.entries(prefsMap))$(id).onchange=()=>act('pref',key,+$(id).checked);
+ $('subAuto').onchange=()=>act('pref','sub_update_hours',Number($('subAuto').value));
  $('restart').onclick=()=>ask('Перезапустить GoRe?','Текущие подключения GoRe остановятся. Windows запросит права администратора.',()=>act('elevate','admin'));
  $('resetSwitch').onclick=()=>ask('Сбросить Kill Switch?','Будут удалены только собственные правила блокировки GoRe. Правила других приложений останутся без изменений.',()=>act('resetSwitch'));
  $('logs').onclick=()=>act('logs');
  $('terms').onclick=()=>act('terms');
  $('warpTun').onclick=()=>wantTun(true);$('warpProxy').onclick=()=>act('warpMode','proxy');$('warpSysProxy').onclick=()=>act('warpMode','system');
  $('warpPower').onclick=()=>{
-  if(live.warp)return act('off');
+  if(live.warp)return act('warpOff');
   if(db.warpTun&&!db.admin)return wantTun(true);
   if(db.warpTun)return ask('Запустить AWG 2.0?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));
   act('warpOn')};
@@ -152,6 +172,13 @@ function initializeExtras(){
    }
    if(!$('matches').children.length)$('matches').append(el('p','Совпадений нет'))
    };$('search').oninput=draw;draw();$('picker').showModal();$('search').focus()
-  }catch(e){note(e)}
+ }catch(e){note(e)}
  }
+ $('dnsPower').onclick=async()=>{
+  if(window.dnsBusy)return;
+  if(live.dns){window.dnsBusy=true;paintDns();try{await act('dnsOff')}finally{window.dnsBusy=false;paintDns()}return}
+  if(!db.admin)return ask('Перезапустить GoRe от администратора?','Для смены DNS нужны права администратора. После подтверждения Windows приложение перезапустится и подключит DNS Manima.',()=>act('elevate','dns'));
+  window.dnsBusy=true;paintDns();try{await act('dnsOn')}finally{window.dnsBusy=false;paintDns()}
+ };
+ $('dnsSite').onclick=()=>act('dnsSite');
 }

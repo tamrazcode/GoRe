@@ -11,8 +11,8 @@ let flowBusy=false;
 function record(event){call('ui_event',{event}).catch(()=>{})}
 window.addEventListener('error',()=>record('uiError'));window.addEventListener('unhandledrejection',()=>record('uiError'));
 function page(n){
- record(['home','servers','zapret','warp','routing','preferences'][n]);
- $('warp').hidden=n!==3;$('routes').hidden=n!==4;
+ record(['home','servers','zapret','warp','routing','preferences','dns'][n]);
+ $('warp').hidden=n!==3;$('routes').hidden=n!==4;$('dns').hidden=n!==6;
  if(n===2&&db)checkFlow("check");
  document.querySelectorAll('nav button').forEach(el=>{const selected=n===Number(el.dataset.page);el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
  $('probe').hidden=n!==1||!db?.rows.length;
@@ -82,9 +82,9 @@ function render(){
 }
 function paint(){
  syncTray();
- paintWarp();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
+ paintWarp();paintDns();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
  $('state').textContent=s.vpn?'Подключено':'Не подключено';
- $('desc').textContent=s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20808'):s.vpn&&s.custom?'Свой профиль JSON':!selected?'Добавьте сервер или подписку ниже':(s.vpn?selectedName+'  ·  ':'Нажмите для запуска  ·  ')+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
+ $('desc').textContent=s.vpn&&s.custom?'Свой профиль JSON':s.vpn&&selected?selectedName+'  ·  '+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808'):s.warp?'VPN выключен · AWG 2.0 подключён отдельно':!selected?'Добавьте сервер или подписку ниже':'Нажмите для запуска  ·  '+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
  $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');$('power').title=s.vpn?'Отключить':'Подключить';
  $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
  $('conflict').hidden=!(service&&!s.zap);
@@ -172,6 +172,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIfSta
 window.addEventListener('focus',checkIfStale);
 if(window.__TAURI__?.event?.listen){
  window.__TAURI__.event.listen('update-available',e=>{if(!checking&&e.payload)showUpdate(e.payload)});
+ window.__TAURI__.event.listen('subscriptions-updated',async e=>{try{await refresh();if(e.payload?.updated)note('Подписки обновлены: '+e.payload.updated)}catch{}});
 }
 async function checkFlow(mode){
  if(flowBusy)return;

@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><title>GoRe</title><link rel="stylesheet" href="style.css"><script defer src="controls.js"></script><script defer src="select.js"></script><script defer src="tray.js"></script><script defer src="app.js"></script><script defer src="window.js"></script><script defer src="scroll-edges.js"></script></head><body>
 <header id="titlebar">
- <div id="dragbar"><strong>GoRe</strong><small>v0.2.16</small></div>
+ <div id="dragbar"><strong>GoRe</strong><small>v0.2.17</small></div>
  <button id="minimize" title="Свернуть" aria-label="Свернуть"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5h10"/></svg></button>
  <button id="maximize" title="Развернуть" aria-label="Развернуть"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1.5"/><path d="M5 5V2.5h8.5V11H11M2.5 5H11v8.5H2.5Z"/></svg></button>
  <button id="closeWindow" title="Закрыть" aria-label="Закрыть"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m3.5 3.5 9 9m0-9-9 9"/></svg></button>
@@ -8,8 +8,9 @@
 <aside><div class="brand"><img src="logo.svg" width="30" height="30" alt="">GoRe</div>
 <div class="navGroup"><div class="navLabel">VPN</div><nav aria-label="Разделы VPN"><button data-page="0"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7v10h-6v-7H9v7H3z"/></svg>Главная</button><button data-page="1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v6H3z M3 14h18v6H3z M7 7h1 M7 17h1"/></svg>Серверы</button><button data-page="4"><svg viewBox="0 0 24 24"><path d="M12 21v-6Q12 8 4 8M4 8l4-4M4 8l4 4M12 16q0-8 8-8M20 8l-4-4m4 4-4 4"/></svg>Маршруты</button></nav></div>
 <div class="navGroup"><div class="navLabel">Обход блокировок</div><nav aria-label="Обход блокировок"><button data-page="2"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14 2 4 14h7l-1 8 10-13h-7z"/></svg>Zapret</button><button data-page="3"><svg viewBox="0 0 24 24"><path d="M6 19a5 5 0 0 1-1-10 7 7 0 0 1 14 2 4 4 0 0 1 0 8Z"/></svg>AWG 2.0</button></nav></div>
+<div class="navGroup"><div class="navLabel">DNS</div><nav aria-label="DNS"><button data-page="6"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg>DNS Manima</button></nav></div>
 <div class="navGroup navSettings"><nav aria-label="Настройки"><button data-page="5"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M7 4h4v6H7zM13 14h4v6h-4z"/></svg>Настройки</button></nav></div>
-<footer><button id="zbadge"></button><button id="updateBadge" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Обновить</span><small id="newVersion"></small></button><button id="ver">GoRe &nbsp; v0.2.16</button></footer></aside>
+<footer><button id="zbadge"></button><button id="updateBadge" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Обновить</span><small id="newVersion"></small></button><button id="ver">GoRe &nbsp; v0.2.17</button></footer></aside>
 <main><section id="home">
 <div id="hero"><div id="modes"><button id="tun">TUN</button><button id="proxy">Локальный прокси</button><button id="sysProxy">Системный прокси</button></div>
 <div id="signal"><button id="power" aria-label="Подключить"><svg class="powerIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M26 4v21M15 10a19 19 0 1 0 22 0"/></svg><svg class="pauseIcon" viewBox="0 0 52 52" aria-hidden="true"><path d="M19 12v28M33 12v28"/></svg><svg class="orbit" viewBox="0 0 100 100" aria-hidden="true"><path d="M50 1.5 A48.5 48.5 0 0 1 98.5 50"/></svg></button></div>
@@ -52,7 +53,7 @@
 <div id="warpHero">
 <div id="warpModes" class="awgModes" role="group" aria-label="Режим подключения">
 <button id="warpTun"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3 4 7v5c0 4.4 3.4 7.6 8 9 4.6-1.4 8-4.6 8-9V7z"/><path d="M9 12h6M12 9v6"/></svg><span><b>TUN</b><small>Весь трафик Windows</small></span></button>
-<button id="warpProxy"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16v10H4z M8 11h.01M12 11h.01M16 11h.01M9 17v3M15 17v3"/></svg><span><b>Локальный прокси</b><small>127.0.0.1:20808</small></span></button>
+<button id="warpProxy"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16v10H4z M8 11h.01M12 11h.01M16 11h.01M9 17v3M15 17v3"/></svg><span><b>Локальный прокси</b><small>127.0.0.1:20809</small></span></button>
 <button id="warpSysProxy"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18v12H3z M8 21h8M12 17v4"/></svg><span><b>Системный прокси</b><small>Для программ Windows</small></span></button>
 </div>
 <div id="warpSignal"><button id="warpPower" class="awgSwitch" role="switch" aria-checked="false" aria-label="Подключить AWG 2.0"><span class="awgOff">Выкл</span><span class="awgOn">Вкл</span><span class="awgKnob"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 18a4.5 4.5 0 0 1-.8-8.9A6.5 6.5 0 0 1 18.6 11a3.6 3.6 0 0 1 .4 7Z"/></svg></span></button></div>
@@ -82,6 +83,21 @@
 <p class="smallNote">Профиль хранится на этом компьютере в зашифрованном виде.</p>
 </article>
 </section>
+<section id="dns" hidden><h1>DNS Manima</h1>
+<div id="dnsHero">
+<div id="dnsSignal"><button id="dnsPower" aria-label="Подключить DNS"><svg class="dnsGlobe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg><svg class="dnsCheck" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg><svg class="dnsRing" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47"/></svg></button></div>
+<h2 id="dnsState">DNS не подключён</h2><p id="dnsDesc"></p>
+</div>
+<article class="zapCard dnsCard">
+<div class="zapHead"><h3>Ваш DNS</h3><span class="statusPill" id="dnsPill">Выключен</span></div>
+<p>При включении GoRe прописывает DNS <b>48.103.189.91</b> на активных физических адаптерах и возвращает прежние настройки при отключении или выходе.</p>
+<div class="dnsRow"><span>IPv4 DNS</span><code>48.103.189.91</code></div>
+<div class="dnsRow"><span>DoT</span><code>dns.manima.ru</code></div>
+<div class="dnsRow"><span>DoH</span><code>https://dns.manima.ru/dns-query</code></div>
+<p class="smallNote">Нужны права администратора. В режиме TUN DNS идёт через туннель VPN или AWG — для Smart DNS выберите локальный прокси.</p>
+<div class="controls dnsActions"><button id="dnsSite" class="link">Открыть dns.manima.ru ↗</button></div>
+</article>
+</section>
 <section id="routes" hidden><h1>Раздельное туннелирование</h1>
 <h2 class="sectionHeading">Режим маршрутизации</h2>
 <article><div class="seg"><button id="off">Все через VPN</button><button id="include">Только выбранные</button><button id="exclude">Кроме выбранных</button></div><p id="routeInfo"></p>
@@ -99,14 +115,16 @@
 <label>Запускать VPN с выбранным сервером<input type="checkbox" id="vpn"></label>
 <label>Запускать AWG 2.0<input type="checkbox" id="warpAuto"></label>
 <label>Запускать стратегию Zapret<input type="checkbox" id="zapAuto"></label>
-<p>VPN и AWG 2.0 запускаются по отдельности. Для Zapret и TUN Windows запросит права администратора.</p>
+<p>VPN и AWG 2.0 можно включить вместе: TUN одновременно только у одного, второй работает через локальный или системный прокси. Для Zapret, TUN и смены DNS Windows запросит права администратора.</p>
 <button id="restart">Перезапустить от администратора</button></article>
 <h2 class="sectionHeading">Восстановление сети</h2>
 <button id="resetSwitch"><span>Сбросить Kill Switch<small>Удалить правила блокировки GoRe, если после сбоя пропал интернет</small></span><svg viewBox="0 0 24 24"><path d="M12 5a8 8 0 1 1-6.5 3.3M12 2 9 5l3 3"/></svg></button>
+<h2 class="sectionHeading">Обновление подписок</h2>
+<article id="subPrefs"><label for="subAuto">Период автообновления</label><select id="subAuto"><option value="0">Выключено</option><option value="6">Каждые 6 часов</option><option value="12">Каждые 12 часов</option><option value="24">Каждый день</option><option value="72">Каждые 3 дня</option><option value="168">Каждую неделю</option></select><p>GoRe обновляет все VPN-подписки в фоне, в том числе когда окно свёрнуто в трей. Вручную добавленные серверы не меняются.</p></article>
 <h2 class="sectionHeading">Проверка задержки</h2>
 <article id="probePrefs"><label class="switchRow">Всегда проверять через туннель<input id="probeTunnel" type="checkbox" class="switchInput"></label><p>Когда выключено, GoRe измеряет время TCP-подключения. Hysteria2 и TUIC в обоих режимах проверяются запросом через туннель.</p></article><h2 class="sectionHeading">Диагностика</h2>
 <article><p>Журналы операций и ошибок без ссылок, ключей и содержимого профилей. До двух файлов по 1 МБ.</p><button id="logs">Открыть папку журналов</button></article><h2 class="sectionHeading">Обновления GoRe</h2>
-<article><p id="updates">Установлена версия 0.2.16</p><p>GoRe автоматически проверяет обновления при запуске и каждые 5 минут, пока приложение запущено, в том числе в трее.</p><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
+<article><p id="updates">Установлена версия 0.2.17</p><p>GoRe автоматически проверяет обновления при запуске и каждые 5 минут, пока приложение запущено, в том числе в трее.</p><button id="check">Проверить сейчас</button><button id="install" class="primary" hidden>Установить обновление</button></article>
 <h2 class="sectionHeading">Свой профиль JSON</h2>
 <article><p id="profile"></p><div class="line"><button id="engine"></button><button id="json">Выбрать JSON</button><button id="custom" class="primary"></button></div></article>
 <h2 class="sectionHeading">Режим работы</h2>

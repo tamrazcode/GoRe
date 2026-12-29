@@ -40,7 +40,7 @@ window.trayAction=async id=>{
    await act('on');return;
   }
   if(id==='warp'){
-   if(live.warp)return act('off');
+   if(live.warp)return act('warpOff');
    if(!db.hasWarp){page(3);await trayShow();return}
    if(db.warpTun&&!db.admin){page(3);await trayShow();wantTun(true);return}
    if(db.warpTun){page(3);await trayShow();ask('Запустить AWG 2.0?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));return}

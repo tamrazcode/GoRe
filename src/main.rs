@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod clipboard;
 mod diag;
+mod dns;
 mod flow;
 mod links;
 mod recovery;
@@ -21,12 +22,37 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_updater::UpdaterExt;
 type Res<T> = Result<T, String>;
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+fn open_url(url: &str) -> Res<()> {
+    let url: Vec<u16> = url.encode_utf16().chain(Some(0)).collect();
+    let result = unsafe {
+        windows_sys::Win32::UI::Shell::ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            url.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if result as isize <= 32 {
+        return Err("Не удалось открыть браузер".into());
+    }
+    Ok(())
+}
 #[derive(Default)]
 struct Session {
     proxy: Option<system_proxy::Guard>,
+    proxy_port: u16,
     vpn: Option<win::Job>,
     custom: bool,
-    warp: bool,
+    warp: Option<win::Job>,
+    dns: Option<dns::Guard>,
 }
 fn select_server(run: &mut Session, db: &mut Db, index: usize, save: impl FnOnce(&Db) -> Res<()>, start: impl Fn(&Db) -> Res<win::Job>) -> Res<String> {
     if index >= db.items.len() { return Err("Сервер больше не доступен".into()); }
@@ -35,7 +61,7 @@ fn select_server(run: &mut Session, db: &mut Db, index: usize, save: impl FnOnce
         save(db)?;
         return Ok(String::new());
     }
-    if run.warp || run.custom { return Err("Сначала отключите текущий профиль".into()); }
+    if run.custom { return Err("Сначала отключите свой профиль JSON".into()); }
     if db.selected == index { return Ok(String::new()); }
     let previous = db.selected;
     if let Some(job) = &run.vpn { job.stop_and_wait()?; }
@@ -55,7 +81,10 @@ fn select_server(run: &mut Session, db: &mut Db, index: usize, save: impl FnOnce
                     Err(format!("Переключение не удалось. Прежний сервер восстановлен. {error}"))
                 }
                 Err(_) => {
-                    run.proxy = None;
+                    if run.proxy_port == links::VPN_PORT {
+                        run.proxy = None;
+                        run.proxy_port = 0;
+                    }
                     Err(format!("Переключение не удалось. VPN отключён. {error}"))
                 }
             }
@@ -121,13 +150,25 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
     let mut a = s.lock().unwrap();
     if a.vpn.as_ref().is_some_and(|j| !j.active()) {
         diag::log("vpn", "unexpected exit");
-        a.proxy = None;
-        a.vpn = None
+        if a.proxy_port == links::VPN_PORT {
+            a.proxy = None;
+            a.proxy_port = 0;
+        }
+        a.vpn = None;
+        a.custom = false;
+    }
+    if a.warp.as_ref().is_some_and(|j| !j.active()) {
+        diag::log("warp", "unexpected exit");
+        if a.proxy_port == links::AWG_PORT {
+            a.proxy = None;
+            a.proxy_port = 0;
+        }
+        a.warp = None;
     }
     let sc = win::service("").unwrap_or(0);
     let zap = sc == 4 && win::service_ours();
     Ok(
-        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp&&a.vpn.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
+        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":a.dns.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
     )
 }
 #[tauri::command]
@@ -144,9 +185,12 @@ async fn change(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
 }
 async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String> {
     if op == "resetSwitch" {
-        let state = app.state::<Mutex<Session>>();
-        if state.lock().unwrap().vpn.is_some() {
-            return Err("Сначала отключите VPN".into());
+        {
+            let state = app.state::<Mutex<Session>>();
+            let run = state.lock().unwrap();
+            if run.vpn.is_some() || run.warp.is_some() {
+                return Err("Сначала отключите VPN и AWG 2.0".into());
+            }
         }
         return tauri::async_runtime::spawn_blocking(recovery::reset)
             .await
@@ -196,23 +240,11 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         }
     }
     if op == "terms" {
-        let url: Vec<u16> = "https://www.cloudflare.com/application/terms/"
-            .encode_utf16()
-            .chain(Some(0))
-            .collect();
-        let result = unsafe {
-            windows_sys::Win32::UI::Shell::ShellExecuteW(
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                url.as_ptr(),
-                std::ptr::null(),
-                std::ptr::null(),
-                1,
-            )
-        };
-        if result as isize <= 32 {
-            return Err("Не удалось открыть браузер".into());
-        }
+        open_url("https://www.cloudflare.com/application/terms/")?;
+        return Ok(String::new());
+    }
+    if op == "dnsSite" {
+        open_url("https://dns.manima.ru/dns/overview#connect")?;
         return Ok(String::new());
     }
     let generated = if op == "warpGenerate" {
@@ -263,9 +295,40 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         return Err("Дождитесь проверки Flowseal".into());
     }
     if op == "off" {
-        run.proxy = None;
+        if let Some(job) = &run.vpn {
+            job.stop_and_wait()?;
+        }
+        if run.proxy_port == links::VPN_PORT {
+            run.proxy = None;
+            run.proxy_port = 0;
+        }
         run.vpn = None;
-        return Ok("Отключено".into());
+        run.custom = false;
+        return Ok("VPN отключён".into());
+    }
+    if op == "warpOff" {
+        if let Some(job) = &run.warp {
+            job.stop_and_wait()?;
+        }
+        if run.proxy_port == links::AWG_PORT {
+            run.proxy = None;
+            run.proxy_port = 0;
+        }
+        run.warp = None;
+        return Ok("AWG 2.0 отключён".into());
+    }
+    if op == "dnsOn" {
+        if run.dns.is_none() {
+            if !win::admin() {
+                return Err("Для смены DNS запустите GoRe от имени администратора".into());
+            }
+            run.dns = Some(dns::Guard::start()?);
+        }
+        return Ok("DNS Manima подключён".into());
+    }
+    if op == "dnsOff" {
+        run.dns = None;
+        return Ok("Прежний DNS восстановлен".into());
     }
     if op == "zoff" {
         win::stop_wait()?;
@@ -273,28 +336,37 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     }
     let mut d = Db::read()?;
     d.folder = flow::path().display().to_string();
-    if op == "select" { return select_server(&mut run, &mut d, i, Db::save, |db|win::Job::vpn(db,false,false)); }
+    if op == "select" {
+        return select_server(&mut run, &mut d, i, Db::save, |db| {
+            win::Job::vpn(db, false, false, links::VPN_PORT)
+        });
+    }
     if run.vpn.is_some()
-        && !matches!(
+        && matches!(
             op.as_str(),
-            "strategy"
-                | "zon"
-                | "stop"
-                | "pref"
-                | "ruleFile"
-                | "ruleAdd"
-                | "ruleRemove"
-                | "routeMode"
+            "add" | "reload" | "remove" | "group" | "tun" | "custom" | "xray" | "sing" | "on" | "json"
         )
     {
         return Err("Сначала отключите VPN".into());
     }
+    if run.warp.is_some()
+        && matches!(
+            op.as_str(),
+            "warpOn" | "warpMode" | "warpGenerate" | "warpImport" | "warpAdd" | "warpDelete"
+        )
+    {
+        return Err("Сначала отключите AWG 2.0".into());
+    }
     let mut msg = String::new();
     match op.as_str() {
         "add" | "reload" => {
+            let had_source = downloads.iter().any(|(s, _)| !s.is_empty());
             let mut reports = vec![];
             for (s, b) in downloads {
                 reports.push(d.merge(s, &b)?)
+            }
+            if had_source {
+                d.sub_updated_at = unix_now();
             }
             msg = reports.join(" · ")
         }
@@ -314,21 +386,21 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
                     return Err("Сначала добавьте сервер VPN".into());
                 }
                 d.prefs.vpn = i != 0;
-                if i != 0 {
-                    d.prefs.warp = false
-                }
             }
             "warp" => {
                 if i != 0 && d.warp.is_empty() {
                     return Err("Сначала создайте профиль AWG 2.0".into());
                 }
                 d.prefs.warp = i != 0;
-                if i != 0 {
-                    d.prefs.vpn = false
-                }
             }
             "zap" => d.prefs.zap = i != 0,
             "probe_through_tunnel" => d.prefs.probe_through_tunnel = i != 0,
+            "sub_update_hours" => {
+                if ![0usize, 6, 12, 24, 72, 168].contains(&i) {
+                    return Err("Неверный период обновления подписок".into());
+                }
+                d.prefs.sub_update_hours = i as u32;
+            }
             _ => return Err("Неизвестный параметр".into()),
         },
         "routeMode" if matches!(arg.as_str(), "off" | "include" | "exclude") => d.prefs.mode = arg,
@@ -386,13 +458,63 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         }
         "warpDelete" => d.warp.clear(),
         "on" | "json" | "warpOn" => {
-            run.warp = op == "warpOn";
-            run.custom = op == "json";
-            let job = win::Job::vpn(&d, run.custom, run.warp)?;
-            let proxy = !run.custom && if run.warp {!d.warp_tun && d.prefs.warp_system_proxy} else {!d.tun && d.prefs.system_proxy};
-            if proxy {run.proxy=Some(system_proxy::Guard::start()?);}
-            run.vpn=Some(job);
-            return Ok("Подключено. Доступность сервера не проверена.".into());
+            let is_warp = op == "warpOn";
+            let custom = op == "json";
+            let port = if is_warp { links::AWG_PORT } else { links::VPN_PORT };
+            if is_warp {
+                if run.warp.as_ref().is_some_and(|j| j.active()) {
+                    return Err("AWG 2.0 уже подключён".into());
+                }
+                run.warp = None;
+                if d.warp_tun {
+                    if !win::admin() {
+                        return Err("Для TUN запустите GoRe от имени администратора".into());
+                    }
+                    if run.vpn.is_some() && !run.custom && d.tun {
+                        return Err("TUN уже занят VPN. Переключите VPN на прокси или отключите его.".into());
+                    }
+                }
+            } else {
+                if run.vpn.as_ref().is_some_and(|j| j.active()) {
+                    return Err("VPN уже подключён".into());
+                }
+                run.vpn = None;
+                run.custom = false;
+                if d.tun && !custom {
+                    if !win::admin() {
+                        return Err("Для TUN запустите GoRe от имени администратора".into());
+                    }
+                    if run.warp.is_some() && d.warp_tun {
+                        return Err("TUN уже занят AWG 2.0. Переключите AWG на прокси или отключите его.".into());
+                    }
+                }
+            }
+            let proxy = !custom
+                && if is_warp {
+                    !d.warp_tun && d.prefs.warp_system_proxy
+                } else {
+                    !d.tun && d.prefs.system_proxy
+                };
+            if proxy && run.proxy.is_some() && run.proxy_port != port {
+                return Err("Системный прокси уже занят другим подключением".into());
+            }
+            let job = win::Job::vpn(&d, custom, is_warp, port)?;
+            if proxy && run.proxy.is_none() {
+                let guard = system_proxy::Guard::start(port)?;
+                run.proxy = Some(guard);
+                run.proxy_port = port;
+            }
+            if is_warp {
+                run.warp = Some(job);
+            } else {
+                run.vpn = Some(job);
+                run.custom = custom;
+            }
+            return Ok(if is_warp {
+                "AWG 2.0 подключён. Доступность не проверена.".into()
+            } else {
+                "VPN подключён. Доступность сервера не проверена.".into()
+            });
         }
         "zon" => {
             if flow::installed().is_none() {
@@ -414,7 +536,9 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
     if d.warp.is_empty() {
         d.prefs.warp = false
     }
-    if run.vpn.is_some() && op.starts_with("rule") || run.vpn.is_some() && op == "routeMode" {
+    if (run.vpn.is_some() || run.warp.is_some())
+        && (op.starts_with("rule") || op == "routeMode")
+    {
         msg = "Правила применятся при следующем подключении".into()
     }
     d.save()?;
@@ -453,6 +577,65 @@ fn start_update_loop(app: AppHandle) {
         }
     });
 }
+fn start_subscription_loop(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        let sources = {
+            let Ok(db) = Db::read() else {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                continue;
+            };
+            let hours = db.prefs.sub_update_hours;
+            let period = hours as u64 * 3600;
+            if hours == 0
+                || db.sub_updated_at != 0
+                    && unix_now().saturating_sub(db.sub_updated_at) < period
+            {
+                std::thread::sleep(std::time::Duration::from_secs(60));
+                continue;
+            }
+            db.sources()
+        };
+        if sources.is_empty() {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            continue;
+        }
+        let mut updated = 0usize;
+        let mut failed = 0usize;
+        for source in sources {
+            match tauri::async_runtime::block_on(links::fetch(&source)) {
+                Ok(body) => {
+                    let _g = LOCK.lock().unwrap();
+                    match Db::read() {
+                        Ok(mut db) => match db.merge(source, &body) {
+                            Ok(_) => {
+                                if db.save().is_ok() {
+                                    updated += 1;
+                                } else {
+                                    failed += 1;
+                                }
+                            }
+                            Err(_) => failed += 1,
+                        },
+                        Err(_) => failed += 1,
+                    }
+                }
+                Err(_) => failed += 1,
+            }
+        }
+        {
+            let _g = LOCK.lock().unwrap();
+            if let Ok(mut db) = Db::read() {
+                db.sub_updated_at = unix_now();
+                let _ = db.save();
+            }
+        }
+        if updated > 0 {
+            diag::log("subs", &format!("updated={updated} failed={failed}"));
+            let _ = app.emit("subscriptions-updated", json!({"updated": updated, "failed": failed}));
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    });
+}
 async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
     let updater = app
         .updater_builder()
@@ -478,6 +661,10 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
             let state = app.state::<Mutex<Session>>();
             let mut r = state.lock().unwrap();
             r.vpn = None;
+            r.warp = None;
+            r.proxy = None;
+            r.proxy_port = 0;
+            r.dns = None;
         }
         u.install(data)
             .map_err(|_| "Не удалось запустить установщик обновления")?;
@@ -520,10 +707,16 @@ async fn probe_server(index: usize) -> Res<probe::Measurement> {
 }
 fn main() {
     if std::env::args().nth(1).as_deref()==Some("--proxy-watch"){
-        if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|system_proxy::watchdog(pid).is_err()){diag::log("systemProxy","watchdog error");std::process::exit(1);}
+        let port=std::env::args().nth(3).and_then(|s|s.parse().ok()).unwrap_or(links::VPN_PORT);
+        if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|system_proxy::watchdog(pid,port).is_err()){diag::log("systemProxy","watchdog error");std::process::exit(1);}
+        return;
+    }
+    if std::env::args().nth(1).as_deref()==Some("--dns-watch"){
+        if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|dns::watchdog(pid).is_err()){diag::log("dns","watchdog error");std::process::exit(1);}
         return;
     }
     system_proxy::recover_previous();
+    dns::recover_previous();
     if !startup::boot() {
         return;
     }
@@ -535,6 +728,7 @@ fn main() {
         }))
         .setup(|app| {
             start_update_loop(app.handle().clone());
+            start_subscription_loop(app.handle().clone());
             if tray::setup(app).is_err() {
                 diag::log("tray", "unavailable");
                 tray::show(app.handle());
@@ -568,7 +762,7 @@ fn main() {
         .expect("GoRe")
         .run(|app, e| {
             if matches!(e, tauri::RunEvent::Exit) {
-                if let Some(state)=app.try_state::<Mutex<Session>>(){if let Ok(mut session)=state.lock(){session.proxy=None;}}
+                if let Some(state)=app.try_state::<Mutex<Session>>(){if let Ok(mut session)=state.lock(){session.proxy=None;session.dns=None;}}
                 diag::log("app", "exit")
             }
         });

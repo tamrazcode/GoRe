@@ -324,8 +324,12 @@ pub fn export(p: &Path, s: &str) -> Res<()> {
 }
 
 pub fn config(s: &str, tun: bool) -> Res<Value> {
+    config_port(s, tun, links::AWG_PORT)
+}
+
+pub fn config_port(s: &str, tun: bool, port: u16) -> Res<Value> {
     let p = parse(s)?;
-    let mut c = links::config(Value::Null, tun);
+    let mut c = links::config_port(Value::Null, tun, port);
     c.as_object_mut().unwrap().remove("outbounds");
     if !tun {
         c["dns"] = json!({"servers":[{"type":"local","tag":"local"}]});

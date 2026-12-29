@@ -617,7 +617,7 @@ impl Job {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
     }
-    pub fn vpn(d: &Db, custom: bool, warp: bool) -> Res<Self> {
+    pub fn vpn(d: &Db, custom: bool, warp: bool, port: u16) -> Res<Self> {
         let sb = std::env::current_exe()
             .unwrap()
             .with_file_name("sing-box.exe");
@@ -640,7 +640,7 @@ impl Job {
             if d.warp_tun && !admin() {
                 return Err("Для TUN запустите GoRe от имени администратора".into());
             }
-            let mut c = crate::warp::config(&d.warp, d.warp_tun)?;
+            let mut c = crate::warp::config_port(&d.warp, d.warp_tun, port)?;
             if d.warp_tun {
                 d.prefs.apply(&mut c)?
             }
@@ -662,7 +662,7 @@ impl Job {
                     d.prefs.apply(&mut front)?;
                     (links::xray_config(&o, port)?, Some(front))
                 } else {
-                    (links::xray_config(&o, 20808)?, None)
+                    (links::xray_config(&o, port)?, None)
                 };
                 let file = tempfile::Builder::new()
                     .prefix("gore-xray-")
@@ -687,7 +687,7 @@ impl Job {
                     children.push(Self::spawn(&job, cmd, Some(&data), "Не найдено ядро VPN")?);
                 }
             } else {
-                let mut c = links::config(o, d.tun);
+                let mut c = links::config_port(o, d.tun, port);
                 if d.tun {
                     d.prefs.apply(&mut c)?
                 }
@@ -704,13 +704,15 @@ impl Job {
         }));
         for child in &mut children {
             if child.try_wait().ok().flatten().is_some() {
-                return Err(
-                    "Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into(),
-                );
+                return Err(format!(
+                    "Ядро не запустилось. Проверьте конфигурацию, права и порт {port}."
+                ));
             }
         }
         if !job.active() {
-            return Err("Ядро не запустилось. Проверьте конфигурацию, права и порт 20808.".into());
+            return Err(format!(
+                "Ядро не запустилось. Проверьте конфигурацию, права и порт {port}."
+            ));
         }
         drop(files);
         for mut child in children {

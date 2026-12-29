@@ -9,7 +9,6 @@ use std::{
 };
 use winreg::{enums::*, RegKey, RegValue};
 
-const ADDRESS: &str = "127.0.0.1:20808";
 const KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings";
 
 #[link(name = "wininet")]
@@ -106,8 +105,8 @@ pub fn recover_previous() {
         }
     }
 }
-fn set_proxy(key: &RegKey, journal: &std::path::Path) -> std::io::Result<Vec<Change>> {
-    let address = ADDRESS
+fn set_proxy(key: &RegKey, journal: &std::path::Path, port: u16) -> std::io::Result<Vec<Change>> {
+    let address = format!("127.0.0.1:{port}")
         .encode_utf16()
         .chain(Some(0))
         .flat_map(u16::to_le_bytes)
@@ -142,7 +141,7 @@ fn set_proxy(key: &RegKey, journal: &std::path::Path) -> std::io::Result<Vec<Cha
     notify();
     Ok(changes)
 }
-pub fn watchdog(pid: u32) -> std::io::Result<()> {
+pub fn watchdog(pid: u32, port: u16) -> std::io::Result<()> {
     use windows_sys::Win32::{
         Foundation::CloseHandle,
         System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
@@ -163,7 +162,7 @@ pub fn watchdog(pid: u32) -> std::io::Result<()> {
     let (journal, _lease) = paths()?;
     let key = registry()?;
     recover(&key, &journal)?;
-    if let Err(e) = set_proxy(&key, &journal) {
+    if let Err(e) = set_proxy(&key, &journal, port) {
         let _ = recover(&key, &journal);
         return Err(e);
     }
@@ -196,8 +195,8 @@ pub fn watchdog(pid: u32) -> std::io::Result<()> {
 }
 pub struct Guard(Child);
 impl Guard {
-    pub fn start() -> Res<Self> {
-        let address = ADDRESS.parse().unwrap();
+    pub fn start(port: u16) -> Res<Self> {
+        let address = std::net::SocketAddr::from(([127, 0, 0, 1], port));
         if std::net::TcpStream::connect_timeout(&address, std::time::Duration::from_secs(1))
             .is_err()
         {
@@ -206,6 +205,7 @@ impl Guard {
         let mut child = Command::new(std::env::current_exe().map_err(|_| "GoRe.exe недоступен")?)
             .arg("--proxy-watch")
             .arg(std::process::id().to_string())
+            .arg(port.to_string())
             .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
