@@ -52,7 +52,6 @@ struct Session {
     vpn: Option<win::Job>,
     custom: bool,
     warp: Option<win::Job>,
-    dns: Option<dns::Guard>,
 }
 fn select_server(run: &mut Session, db: &mut Db, index: usize, save: impl FnOnce(&Db) -> Res<()>, start: impl Fn(&Db) -> Res<win::Job>) -> Res<String> {
     if index >= db.items.len() { return Err("Сервер больше не доступен".into()); }
@@ -168,7 +167,7 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
     let sc = win::service("").unwrap_or(0);
     let zap = sc == 4 && win::service_ours();
     Ok(
-        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":a.dns.is_some()||dns::detected(),"dnsManaged":a.dns.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
+        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":dns::detected(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
     )
 }
 #[tauri::command]
@@ -317,28 +316,22 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         run.warp = None;
         return Ok("AWG 2.0 отключён".into());
     }
-    if op == "dnsOn" {
-        if run.dns.is_some() || dns::detected() {
-            return Ok("DNS Manima уже подключён".into());
+    if op == "dnsApply" {
+        if dns::detected() {
+            return Ok("DNS Manima уже применён".into());
         }
         if !win::admin() {
             return Err("Для смены DNS запустите GoRe от имени администратора".into());
         }
-        run.dns = Some(dns::Guard::start()?);
-        return Ok("DNS Manima подключён".into());
+        dns::apply().map_err(|_| "Не удалось применить DNS. Проверьте права администратора.")?;
+        return Ok("DNS Manima применён: 48.103.189.91 и DoH".into());
     }
-    if op == "dnsOff" {
-        if run.dns.take().is_some() {
-            return Ok("Прежний DNS восстановлен".into());
-        }
-        if !dns::detected() {
-            return Ok("DNS Manima не подключён".into());
-        }
+    if op == "dnsReset" {
         if !win::admin() {
             return Err("Для смены DNS запустите GoRe от имени администратора".into());
         }
-        dns::clear().map_err(|_| "Не удалось сбросить DNS. Проверьте права администратора.")?;
-        return Ok("DNS Manima отключён, адаптеры переведены на автоматический DNS".into());
+        dns::google().map_err(|_| "Не удалось вернуть Google DNS. Проверьте права администратора.")?;
+        return Ok("DNS возвращён на Google: 8.8.8.8 и 8.8.4.4".into());
     }
     if op == "zoff" {
         win::stop_wait()?;
@@ -674,7 +667,6 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
             r.warp = None;
             r.proxy = None;
             r.proxy_port = 0;
-            r.dns = None;
         }
         u.install(data)
             .map_err(|_| "Не удалось запустить установщик обновления")?;
@@ -721,12 +713,7 @@ fn main() {
         if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|system_proxy::watchdog(pid,port).is_err()){diag::log("systemProxy","watchdog error");std::process::exit(1);}
         return;
     }
-    if std::env::args().nth(1).as_deref()==Some("--dns-watch"){
-        if std::env::args().nth(2).and_then(|s|s.parse().ok()).map_or(true,|pid|dns::watchdog(pid).is_err()){diag::log("dns","watchdog error");std::process::exit(1);}
-        return;
-    }
     system_proxy::recover_previous();
-    dns::recover_previous();
     if !startup::boot() {
         return;
     }
@@ -772,7 +759,7 @@ fn main() {
         .expect("GoRe")
         .run(|app, e| {
             if matches!(e, tauri::RunEvent::Exit) {
-                if let Some(state)=app.try_state::<Mutex<Session>>(){if let Ok(mut session)=state.lock(){session.proxy=None;session.dns=None;}}
+                if let Some(state)=app.try_state::<Mutex<Session>>(){if let Ok(mut session)=state.lock(){session.proxy=None;}}
                 diag::log("app", "exit")
             }
         });

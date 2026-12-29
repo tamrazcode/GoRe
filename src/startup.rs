@@ -61,7 +61,10 @@ pub fn login(on: bool) -> Res<()> {
     }
 }
 pub fn elevate(mode: &str) -> Res<()> {
-    if !matches!(mode, "tun" | "warp" | "dns" | "admin" | "zap" | "startup") {
+    if !matches!(
+        mode,
+        "tun" | "warp" | "dns" | "dnsreset" | "admin" | "zap" | "startup"
+    ) {
         return Err("Неверный режим".into());
     }
     let args = wide(&format!("--resume {mode} {}", std::process::id()));

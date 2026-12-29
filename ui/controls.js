@@ -84,15 +84,16 @@ function paintWarp(){
  $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!db.prefs?.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!db.prefs?.warp_system_proxy);
 }
 function paintDns(){
- const s=live||{},on=!!s.dns,admin=!!db.admin,managed=!!s.dnsManaged;
+ const s=live||{},on=!!s.dns,admin=!!db.admin,busy=!!window.dnsBusy;
  $('dnsPower').classList.toggle('on',on);
- $('dnsPower').setAttribute('aria-pressed',String(on));
- $('dnsPower').setAttribute('aria-label',on?'Отключить DNS Manima':'Подключить DNS Manima');
- $('dnsPower').title=on?'Отключить DNS Manima':'Подключить DNS Manima';
- $('dnsPower').disabled=!!window.dnsBusy;
- $('dnsState').textContent=on?'DNS Manima подключён':'DNS не подключён';
- $('dnsDesc').textContent=on?(managed?'DNS + DoH на активных адаптерах · прежние настройки вернутся при отключении':'DNS + DoH уже настроены в Windows · отключение сбросит их на автоматические'):(admin?'Нажмите кнопку, чтобы прописать DNS 48.103.189.91 и включить DoH':'Нужны права администратора — нажмите кнопку для перезапуска');
- $('dnsPill').textContent=on?'Подключён':admin?'Выключен':'Нужен администратор';
+ $('dnsPower').disabled=on||busy;
+ $('dnsPower').setAttribute('aria-label',on?'DNS Manima применён':'Применить DNS Manima');
+ $('dnsPower').title=on?'DNS Manima применён':'Применить DNS Manima';
+ $('dnsBtnLabel').textContent=on?'Применён':'Применить';
+ $('dnsState').textContent=on?'DNS Manima применён':'DNS Manima не применён';
+ $('dnsDesc').textContent=on?'DNS 48.103.189.91 и DoH настроены в Windows · отменить можно кнопкой ниже':(busy?'Применяем…':(admin?'Нажмите «Применить» — DNS и DoH пропишутся в Windows':'Нужны права администратора — нажмите кнопку для перезапуска'));
+ $('dnsPill').textContent=on?'Применён':'Не применён';
+ $('dnsReset').disabled=!on||busy;
 }
 function wantTun(warp){
  if(warp){
@@ -111,7 +112,8 @@ async function autoZap(){
 async function boot(){
  record('ready');const first=!db.flowExists?checkFlow('first'):null;
  if(db.resume==='warp')page(3);
- if(db.resume==='dns'){page(6);await act(live.dns?'dnsOff':'dnsOn');return}
+ if(db.resume==='dns'){page(6);await act('dnsApply');return}
+ if(db.resume==='dnsreset'){page(6);await act('dnsReset');return}
  if(db.resume==='admin')page(5);
  if(db.resume&&db.resume!=='startup')return;
  if(db.prefs?.vpn&&db.rows.length&&(!db.tun||db.admin))await act('on');
@@ -175,10 +177,15 @@ function initializeExtras(){
  }catch(e){note(e)}
  }
  $('dnsPower').onclick=async()=>{
-  if(window.dnsBusy)return;
-  const on=!!live.dns;
-  if(!db.admin)return ask('Перезапустить GoRe от администратора?',on?'Чтобы вернуть прежний DNS, нужны права администратора. После подтверждения Windows приложение перезапустится и отключит DNS Manima.':'Для смены DNS нужны права администратора. После подтверждения Windows приложение перезапустится и подключит DNS Manima.',()=>act('elevate','dns'));
-  window.dnsBusy=true;paintDns();try{await act(on?'dnsOff':'dnsOn')}finally{window.dnsBusy=false;paintDns()}
+  if(window.dnsBusy||live.dns)return;
+  if(!db.admin)return ask('Перезапустить GoRe от администратора?','Для смены DNS нужны права администратора. После подтверждения Windows приложение перезапустится и применит DNS Manima.',()=>act('elevate','dns'));
+  window.dnsBusy=true;paintDns();try{await act('dnsApply')}finally{window.dnsBusy=false;paintDns()}
+ };
+ $('dnsReset').onclick=()=>{
+  if(!live.dns)return;
+  const apply=()=>act('dnsReset');
+  if(!db.admin)return ask('Перезапустить GoRe от администратора?','Чтобы вернуть Google DNS, нужны права администратора. После подтверждения Windows приложение перезапустится, пропишет 8.8.8.8 и 8.8.4.4 и отключит DoH.',()=>act('elevate','dnsreset'));
+  ask('Вернуть обычный Google DNS?','Будут прописаны 8.8.8.8 и 8.8.4.4 без DoH и DoT. Настройки останутся в Windows.',apply);
  };
  $('dnsSite').onclick=()=>act('dnsSite');
 }
