@@ -168,7 +168,7 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
     let sc = win::service("").unwrap_or(0);
     let zap = sc == 4 && win::service_ours();
     Ok(
-        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":a.dns.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
+        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":a.dns.is_some()||dns::detected(),"dnsManaged":a.dns.is_some(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
     )
 }
 #[tauri::command]
@@ -318,17 +318,27 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
         return Ok("AWG 2.0 отключён".into());
     }
     if op == "dnsOn" {
-        if run.dns.is_none() {
-            if !win::admin() {
-                return Err("Для смены DNS запустите GoRe от имени администратора".into());
-            }
-            run.dns = Some(dns::Guard::start()?);
+        if run.dns.is_some() || dns::detected() {
+            return Ok("DNS Manima уже подключён".into());
         }
+        if !win::admin() {
+            return Err("Для смены DNS запустите GoRe от имени администратора".into());
+        }
+        run.dns = Some(dns::Guard::start()?);
         return Ok("DNS Manima подключён".into());
     }
     if op == "dnsOff" {
-        run.dns = None;
-        return Ok("Прежний DNS восстановлен".into());
+        if run.dns.take().is_some() {
+            return Ok("Прежний DNS восстановлен".into());
+        }
+        if !dns::detected() {
+            return Ok("DNS Manima не подключён".into());
+        }
+        if !win::admin() {
+            return Err("Для смены DNS запустите GoRe от имени администратора".into());
+        }
+        dns::clear().map_err(|_| "Не удалось сбросить DNS. Проверьте права администратора.")?;
+        return Ok("DNS Manima отключён, адаптеры переведены на автоматический DNS".into());
     }
     if op == "zoff" {
         win::stop_wait()?;

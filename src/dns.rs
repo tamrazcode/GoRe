@@ -6,17 +6,26 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
+    sync::Mutex,
+    time::Instant,
 };
+use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
 /// DNS-сервер Manima из https://dns.manima.ru (обычный DNS, IPv4).
 pub const SERVER: &str = "48.103.189.91";
+/// Шаблон DoH из панели сервиса.
+pub const DOH: &str = "https://dns.manima.ru/dns-query";
 const NO_WINDOW: u32 = 0x08000000;
+static CACHE: Mutex<Option<(Instant, Vec<(String, String)>)>> = Mutex::new(None);
 
 #[derive(Serialize, Deserialize)]
 struct Saved {
     name: String,
+    guid: String,
     v4: String,
     v6: String,
+    doh: bool,
+    doh_file: String,
 }
 
 fn dir() -> PathBuf {
@@ -51,7 +60,7 @@ fn run_ps(path: &Path) -> std::io::Result<()> {
 }
 
 fn adapters() -> std::io::Result<Vec<(String, String)>> {
-    let script = "$ErrorActionPreference='Stop'; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | ForEach-Object { \"$($_.Name)|$($_.InterfaceGuid)\" }";
+    let script = "$ErrorActionPreference='Stop'; Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' } | Where-Object { Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue } | ForEach-Object { \"$($_.Name)|$($_.InterfaceGuid)\" }";
     let out = Command::new("powershell.exe")
         .creation_flags(NO_WINDOW)
         .args([
@@ -78,9 +87,66 @@ fn adapters() -> std::io::Result<Vec<(String, String)>> {
     Ok(list)
 }
 
+fn cached_adapters() -> Vec<(String, String)> {
+    let mut cache = CACHE.lock().unwrap();
+    if let Some((at, list)) = cache.as_ref() {
+        if at.elapsed() < std::time::Duration::from_secs(15) {
+            return list.clone();
+        }
+    }
+    let list = adapters().unwrap_or_default();
+    *cache = Some((Instant::now(), list.clone()));
+    list
+}
+
+/// Текущий IPv4 DNS и DHCP, если статический не задан.
+fn effective_v4(guid: &str) -> String {
+    let path = format!("SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\{guid}");
+    let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(path) else {
+        return String::new();
+    };
+    let static_dns: String = key.get_value("NameServer").unwrap_or_default();
+    if !static_dns.trim().is_empty() {
+        return static_dns;
+    }
+    key.get_value("DhcpNameServer").unwrap_or_default()
+}
+
+fn has_doh(guid: &str) -> bool {
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(format!(
+            "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{guid}\\DohInterfaceSettings"
+        ))
+        .is_ok()
+}
+
+fn doh_matches(guid: &str) -> bool {
+    let path = format!(
+        "SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{guid}\\DohInterfaceSettings\\Doh\\{SERVER}"
+    );
+    let Ok(key) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(path) else {
+        return false;
+    };
+    let template: String = key.get_value("DohTemplate").unwrap_or_default();
+    let flags: u64 = key.get_value("DohFlags").unwrap_or(0);
+    template == DOH && flags == 2
+}
+
+/// Подключён ли DNS Manima сейчас, независимо от того, кто его прописал:
+/// DNS-сервер на всех активных адаптерах и DoH с шаблоном Manima, fallback выключен.
+pub fn detected() -> bool {
+    let list = cached_adapters();
+    !list.is_empty()
+        && list.iter().all(|(_, guid)| {
+            effective_v4(guid)
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .any(|s| s == SERVER)
+                && doh_matches(guid)
+        })
+}
+
 /// Читает статический DNS из реестра. Пустая строка значит DHCP.
 fn read_static(guid: &str, v6: bool) -> String {
-    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
     let path = if v6 {
         format!("SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters\\Interfaces\\{guid}")
     } else {
@@ -106,6 +172,25 @@ fn servers_expr(list: &str) -> String {
     format!("@({})", items.join(","))
 }
 
+fn export_doh(guid: &str, file: &Path) -> std::io::Result<()> {
+    let out = Command::new("reg.exe")
+        .creation_flags(NO_WINDOW)
+        .args([
+            "export",
+            &format!(
+                "HKLM\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{guid}\\DohInterfaceSettings"
+            ),
+            &file.display().to_string(),
+            "/y",
+        ])
+        .stdin(Stdio::null())
+        .output()?;
+    if !out.status.success() {
+        return Err(std::io::Error::other("Не удалось сохранить настройки DoH"));
+    }
+    Ok(())
+}
+
 fn apply_script(saved: &[Saved]) -> String {
     let mut s = String::from("$ErrorActionPreference='Stop'\n");
     for a in saved {
@@ -114,6 +199,17 @@ fn apply_script(saved: &[Saved]) -> String {
             quote(&a.name),
             servers_expr(SERVER)
         ));
+        let key = format!(
+            "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{}\\DohInterfaceSettings\\Doh\\{SERVER}",
+            a.guid
+        );
+        s.push_str(&format!("$k = {}\n", quote(&key)));
+        s.push_str("New-Item -Path $k -Force -ErrorAction Stop | Out-Null\n");
+        s.push_str(&format!(
+            "Set-ItemProperty -Path $k -Name DohTemplate -Value {} -Type String -ErrorAction Stop\n",
+            quote(DOH)
+        ));
+        s.push_str("Set-ItemProperty -Path $k -Name DohFlags -Value 2 -Type QWord -ErrorAction Stop\n");
     }
     s.push_str("Clear-DnsClientCache\n");
     s
@@ -122,6 +218,19 @@ fn apply_script(saved: &[Saved]) -> String {
 fn restore_script_text(saved: &[Saved]) -> String {
     let mut s = String::from("$ErrorActionPreference='SilentlyContinue'\n");
     for a in saved {
+        let key = format!(
+            "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{}\\DohInterfaceSettings",
+            a.guid
+        );
+        s.push_str(&format!("$k = {}\n", quote(&key)));
+        s.push_str("if (Test-Path $k) { Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue }\n");
+        if a.doh && !a.doh_file.is_empty() {
+            let file = dir().join(&a.doh_file);
+            s.push_str(&format!(
+                "& reg.exe import {} | Out-Null\n",
+                quote(&file.display().to_string())
+            ));
+        }
         let both = format!("{} {}", a.v4, a.v6);
         if both.trim().is_empty() {
             s.push_str(&format!(
@@ -140,6 +249,18 @@ fn restore_script_text(saved: &[Saved]) -> String {
     s
 }
 
+fn cleanup() {
+    let _ = fs::remove_file(restore_script());
+    let _ = fs::remove_file(journal());
+    if let Ok(list) = fs::read_dir(dir()) {
+        for entry in list.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("doh-") {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 fn setup() -> std::io::Result<()> {
     let dir = dir();
     fs::create_dir_all(&dir)?;
@@ -147,14 +268,25 @@ fn setup() -> std::io::Result<()> {
     if list.is_empty() {
         return Err(std::io::Error::other("Нет активных сетевых адаптеров"));
     }
-    let saved: Vec<Saved> = list
-        .into_iter()
-        .map(|(name, guid)| Saved {
+    let mut saved = Vec::new();
+    for (i, (name, guid)) in list.into_iter().enumerate() {
+        let doh = has_doh(&guid);
+        let doh_file = if doh {
+            let file = dir.join(format!("doh-{i}.reg"));
+            export_doh(&guid, &file)?;
+            file.file_name().unwrap().to_string_lossy().to_string()
+        } else {
+            String::new()
+        };
+        saved.push(Saved {
             v4: read_static(&guid, false),
             v6: read_static(&guid, true),
             name,
-        })
-        .collect();
+            guid,
+            doh,
+            doh_file,
+        });
+    }
     fs::write(restore_script(), restore_script_text(&saved))?;
     let tmp = journal().with_extension("tmp");
     fs::write(&tmp, serde_json::to_vec(&saved)?)?;
@@ -177,9 +309,40 @@ pub fn recover_previous() {
             Ok(()) => diag::log("dnsRecovery", "restored"),
             Err(e) => diag::log("dnsRecovery", &format!("error {e}")),
         }
-        let _ = fs::remove_file(restore_script());
-        let _ = fs::remove_file(journal());
+        cleanup();
     }
+}
+
+/// Сбрасывает DNS на DHCP и убирает DoH-запись Manima на активных адаптерах.
+/// Нужен, если DNS прописали вручную или GoRe не вёл журнал.
+pub fn clear() -> std::io::Result<()> {
+    let list = adapters()?;
+    if list.is_empty() {
+        return Err(std::io::Error::other("Нет активных сетевых адаптеров"));
+    }
+    let mut s = String::from("$ErrorActionPreference='Stop'\n");
+    for (name, guid) in list {
+        s.push_str(&format!(
+            "Set-DnsClientServerAddress -InterfaceAlias {} -ResetServerAddresses -ErrorAction Stop\n",
+            quote(&name)
+        ));
+        for family in ["Doh", "Doh6"] {
+            let key = format!(
+                "HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\InterfaceSpecificParameters\\{guid}\\DohInterfaceSettings\\{family}\\{SERVER}"
+            );
+            s.push_str(&format!(
+                "$k = {}; if (Test-Path $k) {{ Remove-Item -Path $k -Recurse -Force -ErrorAction SilentlyContinue }}\n",
+                quote(&key)
+            ));
+        }
+    }
+    s.push_str("Clear-DnsClientCache\n");
+    let file = tempfile::Builder::new()
+        .prefix("gore-dns-")
+        .suffix(".ps1")
+        .tempfile()?;
+    fs::write(file.path(), s)?;
+    run_ps(file.path())
 }
 
 pub fn watchdog(pid: u32) -> std::io::Result<()> {
@@ -218,8 +381,7 @@ pub fn watchdog(pid: u32) -> std::io::Result<()> {
         Ok::<(), std::io::Error>(())
     })();
     let restored = run_ps(&restore_script());
-    let _ = fs::remove_file(restore_script());
-    let _ = fs::remove_file(journal());
+    cleanup();
     diag::log(
         "dns",
         if restored.is_ok() {
@@ -261,4 +423,9 @@ impl Drop for Guard {
         drop(self.0.stdin.take());
         let _ = self.0.wait();
     }
+}
+
+#[test]
+fn detects_manima_dns() {
+    println!("DNS detected on this machine: {}", detected());
 }
