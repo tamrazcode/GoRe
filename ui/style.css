@@ -235,3 +235,72 @@ main > section:not(#home){scrollbar-width:thin;padding-bottom:16px}
 #warp form button{height:41px}
 @media(max-width:760px){.awgModes{grid-template-columns:1fr}}
 @media(max-height:660px){#zapSignal{padding:8px 0 10px}#warpSignal{padding:18px 0 14px}}
+/* плавные переключатели и состояния */
+button{transition:background-color .18s ease,color .18s ease,transform .14s ease,box-shadow .2s ease,opacity .18s ease,border-color .18s ease}
+nav button{transition:background-color .22s ease,color .22s ease,transform .14s ease}
+nav button:active{transform:scale(.985)}
+#modes button,.seg button{transition:background-color .2s ease,color .2s ease,box-shadow .2s ease,transform .14s ease}
+#modes button:active,.seg button:active{transform:scale(.97)}
+main > section:not([hidden]){animation:pageIn .26s ease both}
+@keyframes pageIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+#signal,#zapSignal,#warpSignal{animation:heroIn .5s cubic-bezier(.22,1,.36,1) both}
+@keyframes heroIn{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:scale(1)}}
+
+/* главная кнопка VPN */
+#power{isolation:isolate;background:radial-gradient(circle at 32% 26%,#313a31,#1c221d 62%,#151b16 100%);border-color:#4d5a44;color:#cbd3c7;box-shadow:0 0 0 10px #151a13,0 0 0 11px #2a3326,0 14px 30px #0007,inset 0 1px 0 #ffffff18;transition:background .3s ease,color .25s ease,border-color .3s ease,box-shadow .38s ease,transform .16s ease}
+#power::before{content:"";position:absolute;inset:-1px;border-radius:50%;background:radial-gradient(circle at 32% 26%,#e8ffa8,#c0f25a 55%,#a5dd3b 100%);box-shadow:inset 0 1px 0 #ffffffa0;opacity:0;transition:opacity .34s ease;z-index:-1}
+#power::after{content:"";position:absolute;inset:-5px;border-radius:50%;border:2px solid #d9ff86;opacity:0;pointer-events:none}
+#power.on::after{animation:powerPulse 2.8s ease-out infinite}
+@keyframes powerPulse{0%{opacity:.65;transform:scale(.97)}70%{opacity:0;transform:scale(1.14)}100%{opacity:0;transform:scale(1.14)}}
+#power:hover{background:radial-gradient(circle at 32% 26%,#364334,#1e251e 62%,#161b17 100%);color:#e9f5dd;border-color:#6f8460;transform:scale(1.035);box-shadow:0 0 0 10px #182014,0 0 0 11px #37452d,0 16px 38px #0008,inset 0 1px 0 #ffffff24}
+#power:hover::before{opacity:.16}
+#power:active{transform:scale(.965)}
+#power:not(.on):hover .orbit{opacity:.35}
+#power.on{background:radial-gradient(circle at 32% 26%,#313a31,#1c221d 62%,#151b16 100%);color:#16210b;border-color:#e2ff96;box-shadow:0 0 0 10px #1c2612,0 0 0 11px #5c7a2c,0 18px 44px #9fe03c45,inset 0 1px 0 #ffffff70;animation:powerOn .46s cubic-bezier(.22,1.3,.36,1)}
+@keyframes powerOn{0%{transform:scale(.92)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
+#power.on::before{opacity:1}
+#power.on:hover{background:radial-gradient(circle at 32% 26%,#313a31,#1c221d 62%,#151b16 100%);transform:scale(1.035);box-shadow:0 0 0 10px #1f2b13,0 0 0 11px #668a31,0 20px 46px #a5e03f55}
+#power .powerIcon,#power .pauseIcon{position:absolute;inset:0;margin:auto;z-index:1;display:block;opacity:1;transform:none;transition:opacity .22s ease,transform .36s cubic-bezier(.22,1.4,.36,1)}
+#power .pauseIcon{opacity:0;transform:scale(.45) rotate(-50deg);stroke-width:6}
+#power.on .powerIcon{display:block;opacity:0;transform:scale(.45) rotate(45deg)}
+#power.on .pauseIcon{display:block;opacity:1;transform:scale(1) rotate(0)}
+
+/* кнопка Zapret */
+#zapHero #startZ{isolation:isolate;background:radial-gradient(circle at 30% 25%,#2c3329,#191d19 72%);color:#d6dbd0;border-color:#4d5941;box-shadow:0 0 0 12px #141a12,0 0 0 13px #2a3326,0 18px 34px #0006,inset 0 1px 0 #ffffff14;transition:background .3s ease,color .25s ease,border-color .3s ease,box-shadow .36s ease,transform .16s ease}
+#zapHero #startZ::before{content:"";position:absolute;inset:-1px;border-radius:inherit;background:linear-gradient(145deg,#d8ff7e,#a9e13c);box-shadow:inset 0 1px 0 #ffffff80;opacity:0;transition:opacity .3s ease;z-index:-1}
+#zapHero #startZ:hover{transform:scale(1.035);border-color:#63774f;color:#e8f2dc}
+#zapHero #startZ:active{transform:scale(.965)}
+#zapHero #startZ:hover::before{opacity:.2}
+#zapHero #startZ.on{background:radial-gradient(circle at 30% 25%,#2c3329,#191d19 72%);color:#13200a;border-color:#e6ffa0;box-shadow:0 0 0 12px #1c2513,0 0 0 13px #5a772a,0 16px 42px #9fe03c3d,inset 0 1px 0 #ffffff80;animation:startOn .46s cubic-bezier(.22,1.3,.36,1)}
+@keyframes startOn{0%{transform:scale(.92)}60%{transform:scale(1.07)}100%{transform:scale(1)}}
+#zapHero #startZ.on:hover{background:radial-gradient(circle at 30% 25%,#2c3329,#191d19 72%);transform:scale(1.035);box-shadow:0 0 0 12px #1f2b13,0 0 0 13px #668a31,0 18px 46px #a5e03f50}
+#zapHero #startZ.on::before{opacity:1}
+#zapHero #startZ.on:hover::before{opacity:1}
+#zapHero #startZ .zapPlay,#zapHero #startZ .zapStop{position:absolute;inset:0;margin:auto;display:block;opacity:1;transform:none;transition:opacity .22s ease,transform .36s cubic-bezier(.22,1.4,.36,1)}
+#zapHero #startZ .zapStop{opacity:0;transform:scale(.45) rotate(-50deg)}
+#zapHero #startZ.on .zapPlay{display:block;opacity:0;transform:scale(.45) rotate(45deg)}
+#zapHero #startZ.on .zapStop{display:block;opacity:1;transform:scale(1) rotate(0)}
+
+/* переключатель AWG */
+.awgSwitch{isolation:isolate;background:linear-gradient(180deg,#1a1f1a,#141813);transition:background .3s ease,border-color .3s ease,box-shadow .32s ease,transform .16s ease}
+.awgSwitch::before{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(180deg,#2e3f1c,#222f15);opacity:0;transition:opacity .34s ease;z-index:0}
+.awgSwitch:hover{transform:scale(1.02)}
+.awgSwitch:active{transform:scale(.98)}
+.awgSwitch.on{background:linear-gradient(180deg,#1a1f1a,#141813);border-color:#7da043;box-shadow:inset 0 2px 10px #0006,0 0 0 10px #1a2311,0 0 0 11px #465d25,0 16px 34px #0007;animation:switchOn .46s cubic-bezier(.22,1.3,.36,1)}
+@keyframes switchOn{0%{transform:scale(.97)}60%{transform:scale(1.03)}100%{transform:scale(1)}}
+.awgSwitch.on::before{opacity:1}
+.awgSwitch .awgKnob{z-index:2;overflow:hidden;transition:transform .38s cubic-bezier(.34,1.5,.64,1),background .3s ease,color .3s ease,border-color .3s ease}
+.awgSwitch .awgKnob::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 25%,#e6ff9d,#b6ea4c 70%);opacity:0;transition:opacity .3s ease}
+.awgSwitch .awgKnob svg{position:relative;z-index:1}
+.awgSwitch.on .awgKnob{background:radial-gradient(circle at 30% 25%,#3a4336,#20261f 75%)}
+.awgSwitch.on .awgKnob::before{opacity:1}
+.awgSwitch .awgOff,.awgSwitch .awgOn{z-index:2;transition:opacity .24s ease,transform .34s cubic-bezier(.22,1,.36,1),color .24s ease}
+.awgSwitch .awgOff{transform:translateY(-50%) translateX(0)}
+.awgSwitch.on .awgOff{transform:translateY(-50%) translateX(10px);opacity:0}
+.awgSwitch .awgOn{transform:translateY(-50%) translateX(-10px);opacity:0}
+.awgSwitch.on .awgOn{transform:translateY(-50%) translateX(0);opacity:1}
+.awgModes button{transition:background-color .2s ease,border-color .2s ease,color .2s ease,transform .14s ease,box-shadow .22s ease}
+.awgModes button:active{transform:scale(.985)}
+.awgModes button.active{box-shadow:inset 0 0 0 1px #65823766,0 6px 18px #0006}
+.awgModes button svg{transition:color .2s ease,transform .2s ease}
+.awgModes button.active svg{transform:scale(1.06)}
