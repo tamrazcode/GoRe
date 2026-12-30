@@ -652,32 +652,68 @@ async fn updater_inner(app: AppHandle, install: bool) -> Res<String> {
         .timeout(std::time::Duration::from_secs(18))
         .build()
         .map_err(|_| "Ошибка конфигурации")?;
-    let Some(u) = updater
+    let Some(found) = updater
         .check()
         .await
-        .map_err(|_| "GitHub недоступен или манифест не опубликован")?
+        .map_err(|e| format!("GitHub недоступен или манифест не опубликован: {e}"))?
     else {
         return Ok(String::new());
     };
-    if install {
-        let data = u
-            .download(|_, _| {}, || {})
-            .await
-            .map_err(|_| "Сбой загрузки или проверки подписи")?;
-        if flow::busy() {
-            return Err("Дождитесь проверки Flowseal перед установкой".into());
-        }
-        {
-            let state = app.state::<Mutex<Session>>();
-            let mut r = state.lock().unwrap();
-            r.vpn = None;
-            r.warp = None;
-            r.proxy = None;
-            r.proxy_port = 0;
-        }
-        u.install(data)
-            .map_err(|_| "Не удалось запустить установщик обновления")?;
+    if !install {
+        return Ok(found.version);
     }
+    drop(found);
+    drop(updater);
+    // Установщик весит ~56 МБ: на медленном канале 18 секунд мало.
+    // Проверку манифеста выше оставляем короткой, а загрузку даём до 10 минут.
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|_| "Ошибка конфигурации")?;
+    let Some(u) = updater
+        .check()
+        .await
+        .map_err(|e| format!("GitHub недоступен перед загрузкой: {e}"))?
+    else {
+        return Ok(String::new());
+    };
+    let app_emit = app.clone();
+    let mut downloaded = 0u64;
+    let mut last_percent = i64::MIN;
+    let data = u
+        .download(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let percent = total
+                    .filter(|t| *t > 0)
+                    .map(|t| (downloaded.saturating_mul(100) / t).min(100) as i64)
+                    .unwrap_or(-1);
+                if percent != last_percent {
+                    last_percent = percent;
+                    let _ = app_emit.emit(
+                        "update-progress",
+                        json!({"downloaded": downloaded, "total": total, "percent": percent}),
+                    );
+                }
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| format!("Не удалось скачать обновление: {e}"))?;
+    if flow::busy() {
+        return Err("Дождитесь проверки Flowseal перед установкой".into());
+    }
+    {
+        let state = app.state::<Mutex<Session>>();
+        let mut r = state.lock().unwrap();
+        r.vpn = None;
+        r.warp = None;
+        r.proxy = None;
+        r.proxy_port = 0;
+    }
+    u.install(data)
+        .map_err(|e| format!("Не удалось запустить установщик обновления: {e}"))?;
     Ok(u.version)
 }
 #[tauri::command]

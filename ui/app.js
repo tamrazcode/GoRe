@@ -182,6 +182,12 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkIfSta
 window.addEventListener('focus',checkIfStale);
 if(window.__TAURI__?.event?.listen){
  window.__TAURI__.event.listen('update-available',e=>{if(!checking&&e.payload)showUpdate(e.payload)});
+ window.__TAURI__.event.listen('update-progress',e=>{
+  if(!checking||!e.payload)return;
+  const p=e.payload;
+  if(p.total)$('updates').textContent='Загрузка обновления… '+Math.min(100,Math.floor(p.downloaded/p.total*100))+'%';
+  else $('updates').textContent='Загрузка обновления… '+(p.downloaded/1048576).toFixed(1)+' МБ';
+ });
  window.__TAURI__.event.listen('subscriptions-updated',async e=>{try{await refresh();if(e.payload?.updated)note('Подписки обновлены: '+e.payload.updated)}catch{}});
 }
 async function checkFlow(mode){

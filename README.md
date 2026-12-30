@@ -4,7 +4,7 @@
 <h1 align="center">GoRe</h1>
 <p align="center">VPN, AWG 2.0 для Cloudflare WARP, DNS Manima и Zapret для Windows 10 и 11</p>
 <p align="center">
-  <a href="https://github.com/tamrazcode/GoRe/releases/download/v0.3.1/GoRe_0.3.1_x64-setup.exe"><strong>Скачать для Windows x64</strong></a>
+  <a href="https://github.com/tamrazcode/GoRe/releases/download/v0.3.2/GoRe_0.3.2_x64-setup.exe"><strong>Скачать для Windows x64</strong></a>
   · <a href="https://github.com/tamrazcode/GoRe/releases">Все версии</a>
   · <a href="docs/GUIDE.md">Руководство</a>
 </p>
@@ -13,7 +13,7 @@
 
 ## Первое подключение
 
-Скачайте и запустите файл **GoRe_0.3.1_x64-setup.exe**. Установщик не имеет сертификата Windows Authenticode. При первом запуске GoRe отдельно загрузит [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases).
+Скачайте и запустите файл **GoRe_0.3.2_x64-setup.exe**. Установщик не имеет сертификата Windows Authenticode. При первом запуске GoRe отдельно загрузит [Zapret от Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases).
 
 - **VPN.** Вставьте ссылку на сервер или HTTPS-подписку, нажмите «Добавить», выберите сервер и нажмите кнопку питания. Поддерживаются VLESS (включая XHTTP), Trojan, Shadowsocks, Hysteria2, VMess и TUIC v5. Для XHTTP GoRe сам использует встроенный Xray. Серверы из подписок сгруппированы по отдельным карточкам подписок, а добавленные вручную — отдельно. Для VPN нужна своя подписка или сервер.
 - **AWG 2.0.** На вкладке AWG 2.0 нажмите «Создать профиль»: GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0 с маскировкой I1. Можно выбрать страну сервера: «Стандартный» (Cloudflare) или национальные релеи llimonix — Финляндия, Нидерланды, Польша, Латвия, Германия, Эстония, Россия и LTE-варианты. Для стран без [LTE] нужна регистрация в Telegram-боте llimonix. Хорошо работает и импорт: вставьте содержимое `.conf` от WARP-генератора в поле или выберите файл. Профили AmneziaWG (2.0 и 3.x) и обычного WireGuard подключаются через sing-box с поддержкой AWG.
