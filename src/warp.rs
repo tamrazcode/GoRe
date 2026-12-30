@@ -3,9 +3,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use std::{
     fs,
+    io::Read,
     io::Write,
     os::windows::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -21,6 +22,7 @@ pub struct Options {
     pub mtu: u16,
     pub keepalive: u32,
     pub mask: String,
+    pub country: String,
 }
 
 impl Default for Options {
@@ -29,6 +31,7 @@ impl Default for Options {
             mtu: 1280,
             keepalive: 25,
             mask: "quic".into(),
+            country: "default".into(),
         }
     }
 }
@@ -61,28 +64,86 @@ impl Options {
             }
             o.mask = m.to_string();
         }
+        if let Some(c) = v["country"].as_str() {
+            if c != "default" && country_host(c).is_none() {
+                return Err("Неизвестная страна сервера".into());
+            }
+            o.country = c.to_string();
+        }
         Ok(o)
     }
 }
 
-fn run(dir: &Path, args: &[&str]) -> Res<()> {
-    let exe = std::env::current_exe().unwrap().with_file_name("wgcf.exe");
-    let mut child = Command::new(exe)
-        .args(args)
+fn temp_root() -> PathBuf {
+    let system = std::env::temp_dir();
+    if system.to_string_lossy().is_ascii() {
+        return system;
+    }
+    let root = PathBuf::from(std::env::var_os("PUBLIC").unwrap_or_else(|| "C:\\Users\\Public".into()))
+        .join("GoRe")
+        .join("tmp");
+    let _ = fs::create_dir_all(&root);
+    root
+}
+
+/// При не-ASCII профиле запускаем wgcf из ASCII-папки, чтобы Windows и Go
+/// не спотыкались о кириллицу в пути к exe.
+fn wgcf_exe(dir: &Path) -> std::io::Result<PathBuf> {
+    let source = std::env::current_exe()?.with_file_name("wgcf.exe");
+    if source.to_string_lossy().is_ascii() {
+        return Ok(source);
+    }
+    let target = dir.join("wgcf.exe");
+    if !target.is_file() {
+        fs::copy(&source, &target)?;
+    }
+    Ok(target)
+}
+
+fn run(dir: &Path, args: &[&str], proxy: Option<u16>) -> Res<()> {
+    let exe = wgcf_exe(dir).map_err(|_| "Не найден wgcf.exe. Переустановите GoRe.")?;
+    let mut cmd = Command::new(exe);
+    cmd.args(args)
         .current_dir(dir)
         .creation_flags(CREATE_NO_WINDOW)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(port) = proxy {
+        let server = format!("http://127.0.0.1:{port}");
+        cmd.env("HTTPS_PROXY", &server)
+            .env("HTTP_PROXY", &server)
+            .env("ALL_PROXY", &server)
+            .env("NO_PROXY", "localhost,127.0.0.1");
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|_| "Не найден wgcf.exe. Переустановите GoRe.")?;
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait().map_err(|_| "Ошибка wgcf")? {
+            let mut out = String::new();
+            let mut err = String::new();
+            if let Some(mut pipe) = child.stdout.take() {
+                let _ = pipe.read_to_string(&mut out);
+            }
+            if let Some(mut pipe) = child.stderr.take() {
+                let _ = pipe.read_to_string(&mut err);
+            }
             return if status.success() {
                 Ok(())
             } else {
-                Err("wgcf не получил профиль Cloudflare. Проверьте сеть или импортируйте готовый .conf.".into())
+                let detail = err
+                    .lines()
+                    .chain(out.lines())
+                    .rev()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+                    .unwrap_or("wgcf завершился с ошибкой");
+                let detail: String = detail.chars().take(240).collect();
+                Err(format!(
+                    "wgcf не получил профиль Cloudflare: {detail}. Проверьте сеть или импортируйте готовый .conf."
+                ))
             };
         }
         if start.elapsed() > Duration::from_secs(50) {
@@ -388,6 +449,41 @@ fn next(seed: &mut u64, n: u64) -> u64 {
     x % n
 }
 
+const PORTS: &[u16] = &[
+    500, 854, 859, 864, 878, 880, 890, 891, 894, 903, 908, 928, 934, 939, 942, 943, 945, 946,
+    955, 968, 987, 988, 1002, 1010, 1014, 1018, 1070, 1074, 1180, 1387, 1701, 1843, 2371, 2408,
+    2506, 3138, 3476, 3581, 3854, 4177, 4198, 4233, 4500, 5279, 5956, 7103, 7152, 7156, 7281,
+    7559, 8319, 8742, 8854, 8886,
+];
+
+fn pick_port(seed: &mut u64) -> u16 {
+    PORTS[next(seed, PORTS.len() as u64) as usize]
+}
+
+/// Домены национальных серверов из warp-generation-config (llimonix).
+fn country_host(country: &str) -> Option<&'static str> {
+    match country {
+        "fi" => Some("fi.llimonix.pw"),
+        "nl" => Some("nl.llimonix.pw"),
+        "pl" => Some("pl.llimonix.pw"),
+        "lv" => Some("lv.llimonix.pw"),
+        "de" => Some("de.llimonix.pw"),
+        "ee" => Some("ee.llimonix.pw"),
+        "ru" => Some("ru0.llimonix.pw"),
+        "lte-fi" => Some("tel.fi.llimonix.pw"),
+        "lte-pl" => Some("tel.pl.llimonix.pw"),
+        "lte-de" => Some("tel.de.llimonix.pw"),
+        _ => None,
+    }
+}
+
+fn endpoint_for(country: &str, seed: &mut u64) -> (String, u16) {
+    if let Some(host) = country_host(country) {
+        return (host.to_string(), pick_port(seed));
+    }
+    pick_endpoint(seed)
+}
+
 fn pick_endpoint(seed: &mut u64) -> (String, u16) {
     const HOSTS: &[&str] = &[
         "engage.cloudflareclient.com",
@@ -406,19 +502,13 @@ fn pick_endpoint(seed: &mut u64) -> (String, u16) {
         "8.39.214.",
         "8.47.69.",
     ];
-    const PORTS: &[u16] = &[
-        500, 854, 859, 864, 878, 880, 890, 891, 894, 903, 908, 928, 934, 939, 942, 943, 945,
-        946, 955, 968, 987, 988, 1002, 1010, 1014, 1018, 1070, 1074, 1180, 1387, 1701, 1843,
-        2371, 2408, 2506, 3138, 3476, 3581, 3854, 4177, 4198, 4233, 4500, 5279, 5956, 7103,
-        7152, 7156, 7281, 7559, 8319, 8742, 8854, 8886,
-    ];
     let h = HOSTS[next(seed, HOSTS.len() as u64) as usize];
     let host = if h.ends_with('.') {
         format!("{h}{}", next(seed, 10) + 1)
     } else {
         h.to_string()
     };
-    let port = PORTS[next(seed, PORTS.len() as u64) as usize];
+    let port = pick_port(seed);
     (host, port)
 }
 
@@ -459,10 +549,16 @@ fn awg_conf(p: &Profile, mask: &str) -> String {
 pub fn generate(opts: Options) -> Res<String> {
     let tmp = tempfile::Builder::new()
         .prefix("gore-wg-")
-        .tempdir()
+        .tempdir_in(temp_root())
         .map_err(|_| "Нет временной папки")?;
-    run(tmp.path(), &["register", "--accept-tos"])?;
-    run(tmp.path(), &["generate"])?;
+    if let Err(first) = run(tmp.path(), &["register", "--accept-tos"], None) {
+        // Короткий повтор: Cloudflare иногда отвечает 429/обрывом на первый запрос.
+        std::thread::sleep(Duration::from_millis(1200));
+        let _ = fs::remove_file(tmp.path().join("wgcf-account.toml"));
+        run(tmp.path(), &["register", "--accept-tos"], None)
+            .map_err(|second| format!("{first} Повторная попытка: {second}"))?;
+    }
+    run(tmp.path(), &["generate"], None)?;
     let raw = fs::read_to_string(tmp.path().join("wgcf-profile.conf"))
         .map_err(|_| "wgcf не сохранил профиль")?;
     let mut profile = parse(&raw)?;
@@ -471,7 +567,7 @@ pub fn generate(opts: Options) -> Res<String> {
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0x9e3779b97f4a7c15);
     let mut seed = nanos ^ ((std::process::id() as u64) << 32) ^ 0x5deece66d;
-    let (host, port) = pick_endpoint(&mut seed);
+    let (host, port) = endpoint_for(&opts.country, &mut seed);
     profile.host = host;
     profile.port = port;
     profile.mtu = opts.mtu;
@@ -628,10 +724,40 @@ fn generated_conf_roundtrip() {
 fn generation_options() {
     let d = Options::from_arg("accepted").unwrap();
     assert_eq!((d.mtu, d.keepalive, d.mask.as_str()), (1280, 25, "quic"));
+    assert_eq!(d.country.as_str(), "default");
     let o = Options::from_arg(r#"{"mtu":1380,"keepalive":40,"mask":"sip"}"#).unwrap();
     assert_eq!((o.mtu, o.keepalive, o.mask.as_str()), (1380, 40, "sip"));
+    let c = Options::from_arg(r#"{"country":"lte-de"}"#).unwrap();
+    assert_eq!(c.country.as_str(), "lte-de");
     assert!(Options::from_arg(r#"{"mtu":100}"#).is_err());
     assert!(Options::from_arg(r#"{"keepalive":99999}"#).is_err());
     assert!(Options::from_arg(r#"{"mask":"bad"}"#).is_err());
+    assert!(Options::from_arg(r#"{"country":"mars"}"#).is_err());
     assert!(Options::from_arg("not json").is_err());
+}
+
+#[test]
+fn country_endpoints() {
+    for (country, host) in [
+        ("fi", "fi.llimonix.pw"),
+        ("nl", "nl.llimonix.pw"),
+        ("pl", "pl.llimonix.pw"),
+        ("lv", "lv.llimonix.pw"),
+        ("de", "de.llimonix.pw"),
+        ("ee", "ee.llimonix.pw"),
+        ("ru", "ru0.llimonix.pw"),
+        ("lte-fi", "tel.fi.llimonix.pw"),
+        ("lte-pl", "tel.pl.llimonix.pw"),
+        ("lte-de", "tel.de.llimonix.pw"),
+    ] {
+        let mut seed = 42;
+        let (got, port) = endpoint_for(country, &mut seed);
+        assert_eq!(got, host, "{country}");
+        assert!(PORTS.contains(&port), "{country}: {port}");
+    }
+    let mut seed = 42;
+    let (host, port) = endpoint_for("default", &mut seed);
+    assert!(host == "engage.cloudflareclient.com" || host.matches('.').count() == 3);
+    assert!(PORTS.contains(&port));
+    assert!(country_host("mars").is_none());
 }

@@ -165,9 +165,12 @@ async fn status(s: tauri::State<'_, Mutex<Session>>) -> Res<Value> {
         a.warp = None;
     }
     let sc = win::service("").unwrap_or(0);
-    let zap = sc == 4 && win::service_ours();
+    let owned = win::service_ours();
+    let running = win::external();
+    let zap = sc == 4 && owned;
+    let zap_stale = sc == 4 && owned && !running;
     Ok(
-        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":dns::detected(),"zap":zap,"service":sc,"external":sc<=1&&win::external()}),
+        json!({"vpn":a.vpn.is_some(),"custom":a.custom,"warp":a.warp.is_some(),"dns":dns::detected(),"dohSupported":dns::doh_supported(),"zap":zap,"zapStale":zap_stale,"service":sc,"external":sc<=1&&running}),
     )
 }
 #[tauri::command]
@@ -324,7 +327,11 @@ async fn action(app: AppHandle, op: String, arg: String, i: usize) -> Res<String
             return Err("Для смены DNS запустите GoRe от имени администратора".into());
         }
         dns::apply().map_err(|e| format!("Не удалось применить DNS: {e}"))?;
-        return Ok("DNS Manima применён: 48.103.189.91 и DoH".into());
+        return Ok(if dns::doh_supported() {
+            "DNS Manima применён: 48.103.189.91 и DoH".into()
+        } else {
+            "DNS Manima применён: 48.103.189.91. DoH эта версия Windows не поддерживает.".into()
+        });
     }
     if op == "dnsReset" {
         if !win::admin() {
@@ -724,6 +731,7 @@ fn main() {
             tray::show(app)
         }))
         .setup(|app| {
+            flow::migrate_legacy();
             start_update_loop(app.handle().clone());
             start_subscription_loop(app.handle().clone());
             if tray::setup(app).is_err() {

@@ -83,21 +83,22 @@ function render(){
 function paint(){
  syncTray();
  paintWarp();paintDns();const s=live,selected=db.rows[db.selected],selectedName=selected?(selected.name||selected.label):'',service=s.service===4;
+ const zapStale=!!s.zapStale,zapOk=!!s.zap&&!zapStale,foreign=service&&!s.zap&&!zapStale,zapActive=!!(zapOk||s.external||foreign);
  $('state').textContent=s.vpn?'Подключено':'Не подключено';
  $('desc').textContent=s.vpn&&s.custom?'Свой профиль JSON':s.vpn&&selected?selectedName+'  ·  '+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808'):s.warp?'VPN выключен · AWG 2.0 подключён отдельно':!selected?'Добавьте сервер или подписку ниже':'Нажмите для запуска  ·  '+(db.tun?'TUN  ·  системный туннель':db.prefs?.system_proxy?'Системный прокси Windows':'HTTP / SOCKS5  ·  127.0.0.1:20808');
  $('power').classList.toggle('on',!!s.vpn);$('power').setAttribute('aria-pressed',String(!!s.vpn));$('power').setAttribute('aria-label',s.vpn?'Отключить':'Подключить');$('power').title=s.vpn?'Отключить':'Подключить';
- $('zbadge').classList.toggle('ok',!!(service||s.zap||s.external));$('zbadge').textContent='Zapret  ·  '+(service||s.zap||s.external?'активен':'выключен');
- $('conflict').hidden=!(service&&!s.zap);
+ $('zbadge').classList.toggle('ok',zapActive);$('zbadge').textContent='Zapret  ·  '+(zapActive?'активен':'выключен');
+ $('conflict').hidden=!foreign;
  $('zs').textContent='Работает внешняя служба zapret';
  $('service').disabled=flowBusy;
- const external=service&&!s.zap;
- $('startZ').classList.toggle('on',!!s.zap);
- $('startZ').setAttribute('aria-label',s.zap?'Остановить Zapret':'Запустить Zapret');$('startZ').title=s.zap?'Остановить Zapret':'Запустить Zapret';
- $('startZ').disabled=flowBusy||(!s.zap&&(s.service>1||s.external||external||!db.strategy||!db.flowVersion||!db.admin));
- $('zapState').textContent=s.zap?'Zapret работает':external?'Служба zapret занята':s.service>1||s.external?'Внешняя служба zapret':!db.flowVersion?'Flowseal ещё не установлен':!db.admin?'Нужны права администратора':'Zapret выключен';
- $('zapDesc').textContent=s.zap?'Стратегия «'+(db.strategy||'').replace(/\.bat$/,'')+'» работает через службу zapret':external?'В службе zapret запущена другая стратегия':s.service>1||s.external?'Остановите внешнюю службу, чтобы запустить стратегию GoRe':!db.flowVersion?'Скачайте Flowseal, чтобы включить обход':!db.admin?'Перезапустите GoRe от имени администратора':'Нажмите кнопку, чтобы включить обход блокировок';
+ const external=foreign;
+ $('startZ').classList.toggle('on',zapOk);
+ $('startZ').setAttribute('aria-label',zapOk?'Остановить Zapret':zapStale?'Переустановить Zapret':'Запустить Zapret');$('startZ').title=zapOk?'Остановить Zapret':zapStale?'Переустановить Zapret':'Запустить Zapret';
+ $('startZ').disabled=flowBusy||!db.strategy||!db.flowVersion||(!zapOk&&!zapStale&&(s.service>1||s.external||foreign));
+ $('zapState').textContent=zapOk?'Zapret работает':zapStale?'Служба zapret зависла':external?'Служба zapret занята':s.external?'Внешний процесс winws':!db.flowVersion?'Flowseal ещё не установлен':!db.strategy?'Выберите стратегию':!db.admin?'Нужны права администратора':'Zapret выключен';
+ $('zapDesc').textContent=zapOk?'Стратегия «'+(db.strategy||'').replace(/\.bat$/,'')+'» работает через службу zapret':zapStale?'Служба числится запущенной, но winws2 не работает. Нажмите кнопку, чтобы переустановить её':external?'В службе zapret запущена другая стратегия':s.external?'Остановите сторонний winws, чтобы запустить стратегию GoRe':!db.flowVersion?'Скачайте Flowseal, чтобы включить обход':!db.strategy?'Выберите стратегию в списке ниже':!db.admin?'Нажмите кнопку — GoRe перезапустится от администратора и запустит стратегию':'Нажмите кнопку, чтобы включить обход блокировок';
  $('strategy').disabled=flowBusy||!!s.zap||!db.strategy;
- $('hint').textContent=s.zap?'Стратегия работает через службу zapret.':s.external?'Завершите сторонний winws перед запуском.':!db.flowVersion?'Дождитесь установки Flowseal.':!db.admin?'Для запуска стратегии откройте GoRe от имени администратора.':'GoRe установит выбранную стратегию службой zapret и запустит её.';
+ $('hint').textContent=zapOk?'Стратегия работает через службу zapret.':zapStale?'Служба работает без процесса winws2. Кнопка запуска переустановит её.':s.external||external?'Завершите сторонний winws перед запуском.':!db.flowVersion?'Дождитесь установки Flowseal.':!db.strategy?'Выберите стратегию в списке ниже.':'GoRe установит выбранную стратегию службой zapret и запустит её.';
  $('custom').textContent=s.vpn?'Отключить VPN':'Запустить JSON';$('custom').disabled=!s.vpn&&!db.custom;
 }
 async function refresh(){db=await call('read');live=await call('status');render()}
@@ -143,7 +144,16 @@ $('power').onclick=()=>{if(live.vpn)return act('off');if(!db.rows.length){$('inp
 $('strategy').onchange=()=>act('strategy',$('strategy').value);
 $('service').onclick=()=>ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));
 $('openZapFolder').onclick=()=>zapAct('openFolder');
-$('startZ').onclick=()=>live.zap?act('zoff'):ask('Запустить стратегию Zapret?','GoRe пересоздаст службу zapret с выбранной стратегией: '+db.strategy+', запустит её и остановит по кнопке «Остановить».',()=>act('zon',db.strategy));
+ $('startZ').onclick=()=>{
+  if(live.zapStale){
+   if(!db.admin)return ask('Перезапустить GoRe от администратора?','Чтобы переустановить службу zapret, нужны права администратора. После подтверждения Windows приложение перезапустится и переустановит службу.',()=>act('elevate','zap'));
+   return ask('Переустановить службу zapret?','Служба числится запущенной, но процесс winws2 не работает. GoRe остановит её, переустановит и запустит заново со стратегией: '+db.strategy,()=>zapAct('reinstallService'));
+  }
+  if(live.zap)return act('zoff');
+  if(!db.admin)return ask('Перезапустить GoRe от администратора?','Для запуска Zapret нужны права администратора. После подтверждения Windows приложение перезапустится и запустит выбранную стратегию: '+db.strategy,()=>act('elevate','zap'));
+  const run=()=>act('zon',db.strategy);
+  ask('Запустить стратегию Zapret?','GoRe пересоздаст службу zapret с выбранной стратегией: '+db.strategy+', запустит её и остановит по кнопке «Остановить».',run);
+ };
 $('engine').onclick=()=>act(db.xray?'sing':'xray');$('json').onclick=()=>act('custom');
 $('custom').onclick=()=>live.vpn?act('off'):ask('Запустить доверенный профиль?',(db.xray||'sing-box')+' · '+db.custom,()=>act('json'));
 function showUpdate(version){

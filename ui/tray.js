@@ -3,7 +3,7 @@ let trayDirty=true,traySig='',trayBusy=false,trayQueued=false;
 function trayView(){
  const s=live||{},rows=db.rows||[];
  return {
-  vpn:!!s.vpn,warp:!!s.warp,zap:!!s.zap,
+  vpn:!!s.vpn,warp:!!s.warp,zap:!!s.zap,zap_stale:!!s.zapStale,
   service:s.service===4,external:!!s.external,
   servers:rows.map(x=>x.name||x.label),selected:db.selected,
   has_warp:!!db.hasWarp,has_zap:!!db.flowVersion
@@ -47,6 +47,11 @@ window.trayAction=async id=>{
    await act('warpOn');return;
   }
   if(id==='zap'){
+   if(live.zapStale){
+    page(2);await trayShow();
+    if(!db.admin){note('Для переустановки службы Zapret запустите GoRe от имени администратора.');return}
+    ask('Переустановить службу zapret?','Служба числится запущенной, но процесс winws2 не работает. GoRe переустановит и запустит её заново.',()=>zapAct('reinstallService'));return;
+   }
    if(live.zap)return act('zoff');
    if(live.service>1){page(2);await trayShow();ask('Остановить службу zapret?','Для возврата к внешней службе её потребуется запустить вручную.',()=>act('stop'));return}
    if(live.external||!db.flowVersion||!db.strategy){page(2);await trayShow();if(live.external)note('Завершите сторонний winws перед запуском.');return}

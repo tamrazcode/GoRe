@@ -46,17 +46,60 @@ impl Drop for Guard {
 pub fn busy() -> bool {
     BUSY.load(Ordering::Acquire)
 }
-pub fn path() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
+fn local_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|v| PathBuf::from(v).join("GoRe").join("zapret"))
+}
+fn public_path() -> PathBuf {
+    PathBuf::from(std::env::var_os("PUBLIC").unwrap_or_else(|| "C:\\Users\\Public".into()))
         .join("GoRe")
         .join("zapret")
+}
+pub fn path() -> PathBuf {
+    // Cygwin-бинарники Flowseal плохо переносят кириллицу в пути, поэтому
+    // для профилей с не-ASCII %LOCALAPPDATA% используем общую ASCII-папку.
+    if let Some(local) = local_path() {
+        if local.to_string_lossy().is_ascii() {
+            return local;
+        }
+    }
+    public_path()
+}
+/// Старый путь с не-ASCII именем пользователя, если он отличается от нового.
+pub fn legacy_path() -> Option<PathBuf> {
+    let local = local_path()?;
+    (local != path()).then_some(local)
+}
+fn copy_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let to = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir(&entry.path(), &to)?;
+        } else {
+            fs::copy(entry.path(), to)?;
+        }
+    }
+    Ok(())
+}
+/// Один раз переносит старую установку Flowseal в ASCII-папку.
+pub fn migrate_legacy() {
+    let Some(old) = legacy_path() else { return };
+    let new = path();
+    if !old.is_dir() || new.exists() {
+        return;
+    }
+    if fs::create_dir_all(new.parent().unwrap()).is_err() {
+        return;
+    }
+    if fs::rename(&old, &new).is_err() {
+        let _ = copy_dir(&old, &new);
+    }
 }
 fn valid(p: &Path) -> bool {
     p.join("service.bat").is_file()
         && p.join("general.bat").is_file()
-        && ["bin/winws2.exe", "bin/winws.exe"]
-            .iter()
-            .any(|f| p.join(f).is_file())
+        && p.join("bin").join("winws2.exe").is_file()
 }
 fn version(p: &Path) -> Option<Version> {
     Version::parse(fs::read_to_string(p.join(MARK)).ok()?.trim()).ok()

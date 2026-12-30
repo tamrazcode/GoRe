@@ -119,6 +119,40 @@ pub fn service_state_named(name: &str) -> Option<u32> {
         }
     }
 }
+/// PID и код выхода службы zapret (для диагностики).
+pub fn service_details() -> Option<(u32, u32)> {
+    unsafe {
+        let manager = OpenSCManagerW(null(), null(), SC_MANAGER_CONNECT);
+        if manager.is_null() {
+            return None;
+        }
+        let service = OpenServiceW(manager, wide("zapret").as_ptr(), SERVICE_QUERY_STATUS);
+        if service.is_null() {
+            CloseServiceHandle(manager);
+            return None;
+        }
+        let mut info: SERVICE_STATUS_PROCESS = zeroed();
+        let mut needed = 0u32;
+        let ok = QueryServiceStatusEx(
+            service,
+            SC_STATUS_PROCESS_INFO,
+            (&mut info as *mut SERVICE_STATUS_PROCESS).cast(),
+            size_of::<SERVICE_STATUS_PROCESS>() as u32,
+            &mut needed,
+        );
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        if ok == 0 {
+            return None;
+        }
+        let code = if info.dwWin32ExitCode != 0 {
+            info.dwWin32ExitCode
+        } else {
+            info.dwServiceSpecificExitCode
+        };
+        Some((info.dwProcessId, code))
+    }
+}
 pub fn service_strategy() -> Option<String> {
     unsafe {
         let key = wide(r"System\CurrentControlSet\Services\zapret");
@@ -309,7 +343,13 @@ fn service_is_ours(binary: &str, dir: &Path) -> bool {
     binary.starts_with(&format!("{}\\bin\\winws2.exe", dir))
 }
 pub fn service_owned() -> bool {
-    service_binary().is_some_and(|binary| service_is_ours(&binary, &crate::flow::path()))
+    let Some(binary) = service_binary() else {
+        return false;
+    };
+    if service_is_ours(&binary, &crate::flow::path()) {
+        return true;
+    }
+    crate::flow::legacy_path().is_some_and(|legacy| service_is_ours(&binary, &legacy))
 }
 pub fn service_ours() -> bool {
     service_owned()
@@ -411,7 +451,10 @@ fn start_service_wait() -> Res<()> {
             return Ok(());
         }
         if state == 1 {
-            return Err("Служба zapret не запустилась. Проверьте стратегию и права.".into());
+            let code = service_details().map(|(_, c)| c).unwrap_or(0);
+            return Err(format!(
+                "Служба zapret не запустилась (код {code}). Проверьте стратегию, антивирус и права."
+            ));
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
@@ -421,8 +464,17 @@ pub fn start_zap_service(d: &Db, strategy: &str) -> Res<()> {
     if !admin() {
         return Err("Перезапустите GoRe от имени администратора".into());
     }
-    if service("")? > 1 || external() {
+    let state = service("")?;
+    if external() {
         return Err("Сначала остановите действующий Zapret".into());
+    }
+    if state > 1 {
+        // Служба числится запущенной, но winws2 не работает: это зависшее
+        // состояние. Свою службу останавливаем и переустанавливаем.
+        if !service_ours() {
+            return Err("Сначала остановите действующий Zapret".into());
+        }
+        stop_wait()?;
     }
     if !strategies(&d.folder).contains(&strategy.to_string())
         || !PathBuf::from(&d.folder).join("service.bat").is_file()

@@ -27,9 +27,9 @@ function renderZapSettings(){
  $('zapReinstall').disabled=!flow||!admin||!db.strategy;
  $('zapRemove').disabled=!flow||!admin;
  $('zapSettingsHint').textContent=flow?'Изменения применяются к службе zapret.':'Сначала установите Flowseal.';
- const svc=live?.service,active=live?.zap;
- $('zapServiceInfo').textContent=svc===4?(active?'Служба zapret работает с вашей стратегией.':'Служба zapret работает с внешней или другой стратегией.'):(svc===1||svc===2||svc===3)?(svc===1?'Служба zapret установлена и остановлена.':'Служба zapret меняет состояние.'):'Служба zapret не установлена.';
- $('zapServiceBadge').textContent=svc===4?(active?'Работает':'Занята'):svc===1?'Остановлена':svc>1?'Меняется':'Не установлена';
+ const svc=live?.service,stale=!!live?.zapStale,active=live?.zap&&!stale;
+ $('zapServiceInfo').textContent=stale?'Служба zapret числится запущенной, но процесс winws2 не найден. Нажмите «Переустановить службу».':svc===4?(active?'Служба zapret работает с вашей стратегией.':'Служба zapret работает с внешней или другой стратегией.'):(svc===1||svc===2||svc===3)?(svc===1?'Служба zapret установлена и остановлена.':'Служба zapret меняет состояние.'):'Служба zapret не установлена.';
+ $('zapServiceBadge').textContent=stale?'Зависла':svc===4?(active?'Работает':'Занята'):svc===1?'Остановлена':svc>1?'Меняется':'Не установлена';
 }
 function renderExtra(){
  renderZapSettings();
@@ -78,20 +78,22 @@ function paintWarp(){
  $('warpState').textContent=s.warp?'Подключено':has?'Профиль готов':'Нет профиля';
  $('warpDesc').textContent=s.warp?'AWG 2.0 · '+(db.warpTun?'TUN':'127.0.0.1:20809'):has?(db.warpTun?'TUN · системный туннель':db.prefs?.warp_system_proxy?'Системный прокси Windows':'Локальный HTTP / SOCKS5 · 127.0.0.1:20809'):'Создайте профиль или импортируйте .conf';
  $('generate').textContent=has?'Создать заново':'Создать профиль AWG 2.0';
- for(const id of ['generate','import','warpPaste','warpAdd','warpInput','awgMtu','awgKeepalive','awgMask'])$(id).disabled=locked;
+ for(const id of ['generate','import','warpPaste','warpAdd','warpInput','awgMtu','awgKeepalive','awgMask','awgCountry'])$(id).disabled=locked;
  for(const id of ['export','forget'])$(id).disabled=!has||locked;
  for(const id of ['warpTun','warpProxy','warpSysProxy'])$(id).disabled=locked;
  $('warpTun').classList.toggle('active',!!db.warpTun);$('warpProxy').classList.toggle('active',!db.warpTun&&!db.prefs?.warp_system_proxy);$('warpSysProxy').classList.toggle('active',!db.warpTun&&!!db.prefs?.warp_system_proxy);
 }
 function paintDns(){
- const s=live||{},on=!!s.dns,admin=!!db.admin,busy=!!window.dnsBusy;
+ const s=live||{},on=!!s.dns,admin=!!db.admin,busy=!!window.dnsBusy,doh=s.dohSupported!==false;
  $('dnsPower').classList.toggle('on',on);
  $('dnsPower').disabled=on||busy;
  $('dnsPower').setAttribute('aria-label',on?'DNS Manima применён':'Применить DNS Manima');
  $('dnsPower').title=on?'DNS Manima применён':'Применить DNS Manima';
  $('dnsBtnLabel').textContent=on?'Применён':'Применить';
  $('dnsState').textContent=on?'DNS Manima применён':'DNS Manima не применён';
- $('dnsDesc').textContent=on?'DNS 48.103.189.91 и DoH настроены в Windows · отменить можно кнопкой ниже':(busy?'Применяем…':(admin?'Нажмите «Применить» — DNS и DoH пропишутся в Windows':'Нужны права администратора — нажмите кнопку для перезапуска'));
+ $('dnsDesc').textContent=on?(doh?'DNS 48.103.189.91 и DoH настроены в Windows · отменить можно кнопкой ниже':'DNS 48.103.189.91 применён · DoH эта версия Windows не поддерживает'):(busy?'Применяем…':(admin?(doh?'Нажмите «Применить» — DNS и DoH пропишутся в Windows':'Нажмите «Применить» — DNS пропишется в Windows. DoH эта версия не поддерживает'):'Нужны права администратора — нажмите кнопку для перезапуска'));
+ $('dnsDohValue').textContent=doh?'https://dns.manima.ru/dns-query':'не поддерживается этой версией Windows';
+ $('dnsCardText').innerHTML=doh?'Кнопка «Применить» ставит единственный DNS-сервер <b>48.103.189.91</b> (дополнительный очищается), включает DNS over HTTPS с ручным шаблоном <b>https://dns.manima.ru/dns-query</b> и отключает возврат к обычному тексту. Настройки остаются в Windows и после выхода из GoRe. Кнопка «Отменить» возвращает обычный Google DNS <b>8.8.8.8</b> и <b>8.8.4.4</b> без DoH и DoT.':'Кнопка «Применить» ставит единственный DNS-сервер <b>48.103.189.91</b> (дополнительный очищается). Эта версия Windows не поддерживает DoH в системных настройках, поэтому DNS ставится без шифрования. Настройки остаются в Windows и после выхода из GoRe. Кнопка «Отменить» возвращает обычный Google DNS <b>8.8.8.8</b> и <b>8.8.4.4</b>.';
  $('dnsPill').textContent=on?'Применён':'Не применён';
  $('dnsReset').disabled=!on||busy;
 }
@@ -107,11 +109,12 @@ function wantTun(warp){
  ask('Перезапустить GoRe от администратора?','Для TUN нужны права администратора. После подтверждения Windows приложение перезапустится в режиме TUN. Текущие процессы GoRe остановятся.',()=>act('elevate',warp?'warp':'tun'))
 }
 async function autoZap(){
- if(db.prefs?.zap&&db.admin&&db.strategy&&!live.zap&&!live.external&&live.service<=1&&!busy)await act('zon',db.strategy)
+ if(db.prefs?.zap&&db.admin&&db.strategy&&!live.external&&(!live.zap||live.zapStale)&&(live.service<=1||live.zapStale)&&!busy)await act('zon',db.strategy)
 }
 async function boot(){
  record('ready');const first=!db.flowExists?checkFlow('first'):null;
  if(db.resume==='warp')page(3);
+ if(db.resume==='zap'){page(2);if(db.admin&&db.flowExists&&db.strategy&&(!live.zap||live.zapStale)&&!live.external)await act('zon',db.strategy);return}
  if(db.resume==='dns'){page(6);await act('dnsApply');return}
  if(db.resume==='dnsreset'){page(6);await act('dnsReset');return}
  if(db.resume==='admin')page(5);
@@ -136,11 +139,11 @@ function initializeExtras(){
   if(db.warpTun)return ask('Запустить AWG 2.0?','Маршруты и DNS Windows изменятся на время работы туннеля.',()=>act('warpOn'));
   act('warpOn')};
  $('generate').onclick=()=>{
-  const mtu=Number($('awgMtu').value),keepalive=Number($('awgKeepalive').value),mask=$('awgMask').value;
+  const mtu=Number($('awgMtu').value),keepalive=Number($('awgKeepalive').value),mask=$('awgMask').value,country=$('awgCountry').value;
   if(!Number.isInteger(mtu)||mtu<576||mtu>9000)return note('MTU должен быть от 576 до 9000');
   if(!Number.isInteger(keepalive)||keepalive<0||keepalive>65535)return note('Keepalive должен быть от 0 до 65535');
-  const options=JSON.stringify({mtu,keepalive,mask});
-  ask(db.hasWarp?'Создать профиль AWG 2.0 заново?':'Создать профиль AWG 2.0?','GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0 с выбранными MTU, keepalive и маской I1. Продолжая, вы принимаете условия Cloudflare.'+(db.hasWarp?' Старый профиль будет заменён.':''),async()=>{
+  const options=JSON.stringify({mtu,keepalive,mask,country});
+  ask(db.hasWarp?'Создать профиль AWG 2.0 заново?':'Создать профиль AWG 2.0?','GoRe зарегистрирует бесплатный WARP в Cloudflare и соберёт конфиг AmneziaWG 2.0 с выбранными MTU, keepalive, страной и маской I1. Продолжая, вы принимаете условия Cloudflare.'+(db.hasWarp?' Старый профиль будет заменён.':''),async()=>{
    window.generating=true;paintWarp();$('warpInfo').textContent='Регистрация в Cloudflare…';
    const ok=await act('warpGenerate',options);window.generating=false;paintWarp();$('warpInfo').textContent=ok?'Профиль AWG 2.0 готов к подключению.':'Профиль не изменён. Проверьте сеть или вставьте готовый .conf.'
   });

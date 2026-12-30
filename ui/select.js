@@ -3,9 +3,9 @@
  const proto=HTMLSelectElement.prototype;
  const desc=Object.getOwnPropertyDescriptor(proto,'value');
  Object.defineProperty(proto,'value',{configurable:true,enumerable:desc.enumerable,get:desc.get,set(v){desc.set.call(this,v);if(this._goreSync)this._goreSync()}});
- let openBox=null;
+ let openBox=null,menuSeq=0;
  const closeOpen=()=>{if(openBox){openBox.classList.remove('open');openBox._menu.hidden=true;openBox._button.setAttribute('aria-expanded','false');openBox=null}};
- document.addEventListener('pointerdown',e=>{if(openBox&&!openBox.contains(e.target))closeOpen()},true);
+ document.addEventListener('pointerdown',e=>{if(openBox&&!openBox.contains(e.target)&&!openBox._menu.contains(e.target))closeOpen()},true);
  window.addEventListener('resize',closeOpen);
  document.addEventListener('scroll',e=>{if(openBox&&!openBox._menu.contains(e.target))closeOpen()},true);
  function enhance(select){
@@ -17,7 +17,12 @@
   button.append(value);
   button.insertAdjacentHTML('beforeend','<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>');
   const menu=document.createElement('div');menu.className='selectMenu';menu.setAttribute('role','listbox');menu.hidden=true;
-  select.hidden=true;select.tabIndex=-1;select.parentNode.insertBefore(box,select);box.append(select,button,menu);
+  select.hidden=true;select.tabIndex=-1;select.parentNode.insertBefore(box,select);box.append(select,button);
+  // Меню живёт в body: у секций есть анимация с transform, и fixed внутри неё
+  // позиционируется относительно секции, а не окна.
+  menu.id='select-menu-'+(++menuSeq);
+  button.setAttribute('aria-controls',menu.id);
+  document.body.append(menu);
   box._button=button;box._menu=menu;
   const sync=()=>{
    value.textContent=select.options[select.selectedIndex]?.textContent||'';

@@ -789,6 +789,28 @@ fn service_status() -> Value {
     add_line(&mut lines, "info", format!("Flowseal: {flow_version}"));
     add_line(
         &mut lines,
+        "info",
+        format!("Папка Flowseal: {}", flow::path().display()),
+    );
+    for name in ["winws2.exe", "WinDivert64.sys", "WinDivert.dll"] {
+        if !flow::path().join("bin").join(name).is_file() {
+            add_line(
+                &mut lines,
+                "err",
+                format!("Нет bin\\{name} — обновите Flowseal или проверьте антивирус."),
+            );
+        }
+    }
+    if let Some((pid, code)) = win::service_details() {
+        if state == Some(4) && pid != 0 {
+            add_line(&mut lines, "info", format!("PID службы: {pid}"));
+        }
+        if state != Some(4) && code != 0 {
+            add_line(&mut lines, "warn", format!("Код выхода службы: {code}"));
+        }
+    }
+    add_line(
+        &mut lines,
         if running { "warn" } else { "ok" },
         format!(
             "Процессы winws/winws2: {}",

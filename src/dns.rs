@@ -2,7 +2,7 @@ use std::{
     io,
     os::windows::process::CommandExt,
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     time::Instant,
 };
 use windows_sys::core::GUID;
@@ -13,13 +13,13 @@ use windows_sys::Win32::{
             DNS_DOH_SERVER_SETTINGS, DNS_INTERFACE_SETTINGS, DNS_INTERFACE_SETTINGS3,
             DNS_SERVER_PROPERTY, DNS_SERVER_PROPERTY_TYPES, DnsServerDohProperty, FreeMibTable,
             GetIfTable2, GetIpInterfaceEntry, MIB_IF_TABLE2, MIB_IPINTERFACE_ROW,
-            SetInterfaceDnsSettings, DNS_DOH_SERVER_SETTINGS_ENABLE,
-            DNS_INTERFACE_SETTINGS_VERSION3, DNS_SERVER_PROPERTY_VERSION1, DNS_SETTING_DOH,
-            DNS_SETTING_NAMESERVER,
+            DNS_DOH_SERVER_SETTINGS_ENABLE, DNS_INTERFACE_SETTINGS_VERSION3,
+            DNS_SERVER_PROPERTY_VERSION1, DNS_SETTING_DOH, DNS_SETTING_NAMESERVER,
         },
         Ndis::IfOperStatusUp,
     },
     Networking::WinSock::AF_INET,
+    System::LibraryLoader::{GetProcAddress, LoadLibraryW},
 };
 use winreg::{
     enums::{HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE},
@@ -33,7 +33,42 @@ pub const DOH: &str = "https://dns.manima.ru/dns-query";
 /// Обычный Google DNS без DoH/DoT — для кнопки «Отменить».
 pub const GOOGLE: [&str; 2] = ["8.8.8.8", "8.8.4.4"];
 const NO_WINDOW: u32 = 0x08000000;
-static CACHE: Mutex<Option<(Instant, Vec<(String, GUID)>)>> = Mutex::new(None);
+static CACHE: Mutex<Option<(Instant, Vec<(String, GUID, u32)>)>> = Mutex::new(None);
+static BUILD: OnceLock<u32> = OnceLock::new();
+type DnsApi = unsafe extern "system" fn(GUID, *const DNS_INTERFACE_SETTINGS) -> u32;
+
+fn dns_api() -> Option<DnsApi> {
+    static API: OnceLock<Option<DnsApi>> = OnceLock::new();
+    *API.get_or_init(|| unsafe {
+        let name: Vec<u16> = "iphlpapi.dll\0".encode_utf16().collect();
+        let lib = LoadLibraryW(name.as_ptr());
+        if lib.is_null() {
+            return None;
+        }
+        let proc = GetProcAddress(lib, b"SetInterfaceDnsSettings\0".as_ptr())?;
+        Some(std::mem::transmute(proc))
+    })
+}
+
+fn windows_build() -> u32 {
+    *BUILD.get_or_init(|| {
+        RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion")
+            .ok()
+            .and_then(|key| key.get_value::<String, _>("CurrentBuildNumber").ok())
+            .and_then(|v| v.trim().parse().ok())
+            .unwrap_or(0)
+    })
+}
+
+/// DoH в настройках интерфейса появился в Windows 11 (сборка 19645+).
+/// В Windows 10 его нет: API с флагом DoH отвечает 87.
+fn doh_supported_for(build: u32) -> bool {
+    build >= 19645
+}
+pub fn doh_supported() -> bool {
+    doh_supported_for(windows_build())
+}
 
 fn guid_string(g: &GUID) -> String {
     let d = g.data4;
@@ -44,7 +79,7 @@ fn guid_string(g: &GUID) -> String {
 }
 
 /// Активные физические адаптеры с включённым IPv4. Без PowerShell и CIM.
-fn adapters() -> io::Result<Vec<(String, GUID)>> {
+fn adapters() -> io::Result<Vec<(String, GUID, u32)>> {
     unsafe {
         let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
         let code = GetIfTable2(&mut table);
@@ -73,7 +108,7 @@ fn adapters() -> io::Result<Vec<(String, GUID)>> {
             let len = row.Alias.iter().position(|&c| c == 0).unwrap_or(row.Alias.len());
             let name = String::from_utf16_lossy(&row.Alias[..len]);
             if !name.is_empty() {
-                list.push((name, row.InterfaceGuid));
+                list.push((name, row.InterfaceGuid, row.InterfaceIndex));
             }
         }
         FreeMibTable(table as *const std::ffi::c_void);
@@ -81,7 +116,7 @@ fn adapters() -> io::Result<Vec<(String, GUID)>> {
     }
 }
 
-fn cached_adapters() -> Vec<(String, GUID)> {
+fn cached_adapters() -> Vec<(String, GUID, u32)> {
     let mut cache = CACHE.lock().unwrap();
     if let Some((at, list)) = cache.as_ref() {
         if at.elapsed() < std::time::Duration::from_secs(15) {
@@ -126,14 +161,14 @@ fn doh_matches(guid: &str) -> bool {
 pub fn detected() -> bool {
     let list = cached_adapters();
     !list.is_empty()
-        && list.iter().all(|(_, guid)| {
+        && list.iter().all(|(_, guid, _)| {
             let raw = guid_string(guid);
             let dns = effective_v4(&raw);
             let servers: Vec<&str> = dns
                 .split(|c: char| c == ',' || c.is_whitespace())
                 .filter(|s| !s.is_empty())
                 .collect();
-            servers == [SERVER] && doh_matches(&raw)
+            servers == [SERVER] && (!doh_supported() || doh_matches(&raw))
         })
 }
 
@@ -186,11 +221,14 @@ fn set_interface(guid: &GUID, servers: &str, doh: Doh<'_>) -> u32 {
             settings.ServerProperties = &mut property;
         }
     }
-    unsafe {
-        SetInterfaceDnsSettings(
-            *guid,
-            &settings as *const DNS_INTERFACE_SETTINGS3 as *const DNS_INTERFACE_SETTINGS,
-        )
+    match dns_api() {
+        Some(api) => unsafe {
+            api(
+                *guid,
+                &settings as *const DNS_INTERFACE_SETTINGS3 as *const DNS_INTERFACE_SETTINGS,
+            )
+        },
+        None => 120, // ERROR_CALL_NOT_IMPLEMENTED
     }
 }
 
@@ -238,20 +276,79 @@ fn flush_cache() {
         .status();
 }
 
+fn netsh_dns(index: u32, servers: &[&str]) -> io::Result<()> {
+    let name = format!("name={index}");
+    let run = |args: &[String]| -> io::Result<()> {
+        let out = Command::new("netsh")
+            .args(args)
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::null())
+            .output()?;
+        if out.status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(format!(
+                "netsh завершился с кодом {:?}",
+                out.status.code()
+            )))
+        }
+    };
+    run(&[
+        "interface".into(),
+        "ipv4".into(),
+        "set".into(),
+        "dnsservers".into(),
+        name.clone(),
+        "static".into(),
+        servers[0].into(),
+        "primary".into(),
+    ])?;
+    for (i, server) in servers.iter().enumerate().skip(1) {
+        run(&[
+            "interface".into(),
+            "ipv4".into(),
+            "add".into(),
+            "dnsservers".into(),
+            name.clone(),
+            (*server).into(),
+            format!("index={}", i + 1),
+        ])?;
+    }
+    Ok(())
+}
+
 /// Прописывает DNS Manima и DoH навсегда: ничего не восстанавливается при выходе.
 pub fn apply() -> io::Result<()> {
     let list = adapters()?;
     if list.is_empty() {
         return Err(io::Error::other("Нет активных сетевых адаптеров"));
     }
-    for (_, guid) in list {
+    let doh = doh_supported();
+    for (_, guid, index) in list {
         let raw = guid_string(&guid);
-        let code = set_interface(&guid, SERVER, Doh::Manual(DOH));
+        let code = set_interface(
+            &guid,
+            SERVER,
+            if doh { Doh::Manual(DOH) } else { Doh::Off },
+        );
         if code != NO_ERROR {
-            return Err(win_error("Не удалось применить DNS", code));
+            if doh || !matches!(code, 50 | 87 | 120) {
+                return Err(win_error("Ошибка Windows", code));
+            }
+            // Старая Windows 10: структура V3 не поддерживается — ставим DNS через netsh.
+            netsh_dns(index, &[SERVER]).map_err(|e| {
+                io::Error::other(format!(
+                    "Win32 API вернул {code}, запасной netsh тоже не сработал: {e}"
+                ))
+            })?;
+            continue;
         }
-        clear_doh(&raw, true).map_err(|e| io::Error::other(format!("Не удалось обновить DoH: {e}")))?;
-        write_doh(&raw).map_err(|e| io::Error::other(format!("Не удалось сохранить DoH: {e}")))?;
+        if doh {
+            clear_doh(&raw, true)
+                .map_err(|e| io::Error::other(format!("Не удалось обновить DoH: {e}")))?;
+            write_doh(&raw)
+                .map_err(|e| io::Error::other(format!("Не удалось сохранить DoH: {e}")))?;
+        }
     }
     flush_cache();
     Ok(())
@@ -263,15 +360,27 @@ pub fn google() -> io::Result<()> {
     if list.is_empty() {
         return Err(io::Error::other("Нет активных сетевых адаптеров"));
     }
-    for (_, guid) in list {
+    for (_, guid, index) in list {
         let raw = guid_string(&guid);
         let servers = GOOGLE.join(",");
-        let mut code = set_interface(&guid, &servers, Doh::Clear);
+        let mut code = set_interface(
+            &guid,
+            &servers,
+            if doh_supported() { Doh::Clear } else { Doh::Off },
+        );
         if code != NO_ERROR {
             code = set_interface(&guid, &servers, Doh::Off);
         }
         if code != NO_ERROR {
-            return Err(win_error("Не удалось вернуть Google DNS", code));
+            if !matches!(code, 50 | 87 | 120) {
+                return Err(win_error("Ошибка Windows", code));
+            }
+            netsh_dns(index, &GOOGLE).map_err(|e| {
+                io::Error::other(format!(
+                    "Win32 API вернул {code}, запасной netsh тоже не сработал: {e}"
+                ))
+            })?;
+            continue;
         }
         clear_doh(&raw, false).map_err(|e| io::Error::other(format!("Не удалось убрать DoH: {e}")))?;
     }
@@ -294,10 +403,23 @@ fn formats_interface_guid() {
 fn lists_physical_adapters() {
     let list = adapters().unwrap();
     assert!(!list.is_empty(), "на машине должен быть активный физический адаптер");
-    println!("Adapters: {:?}", list.iter().map(|(n, g)| format!("{n} {}", guid_string(g))).collect::<Vec<_>>());
+    println!("Adapters: {:?}", list.iter().map(|(n, g, i)| format!("{n} {} #{i}", guid_string(g))).collect::<Vec<_>>());
 }
 
 #[test]
 fn detects_manima_dns() {
     println!("DNS detected on this machine: {}", detected());
+}
+
+#[test]
+fn reports_windows_doh_support() {
+    println!(
+        "Windows build: {}, DoH: {}",
+        windows_build(),
+        doh_supported()
+    );
+    assert!(!doh_supported_for(19045), "Windows 10 22H2");
+    assert!(!doh_supported_for(19041), "Windows 10 2004");
+    assert!(doh_supported_for(22000), "Windows 11 21H2");
+    assert!(doh_supported_for(26300), "Windows 11 25H2");
 }

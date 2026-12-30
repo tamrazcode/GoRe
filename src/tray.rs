@@ -82,6 +82,7 @@ pub fn tray_show(app:AppHandle){show(&app)}
 #[derive(serde::Deserialize)]
 pub struct View{
  vpn:bool,warp:bool,zap:bool,service:bool,external:bool,
+ #[serde(default)] zap_stale:bool,
  servers:Vec<String>,selected:usize,has_warp:bool,has_zap:bool
 }
 #[tauri::command]
@@ -92,7 +93,7 @@ pub fn tray_update(app:AppHandle,view:View)->Res<()>{
 }
 fn update(app:&AppHandle,v:View)->tauri::Result<()>{
  let Some(tray)=app.tray_by_id("gore")else{return Ok(())};
- let zap=v.zap||v.service||v.external;
+ let zap=v.zap||v.external||(v.service&&!v.zap_stale);
  let state=if v.warp&&v.vpn{"VPN + AWG 2.0"}else if v.warp{"AWG 2.0"}else if v.vpn{"VPN"}else{""};
  let mut names=vec![];if !state.is_empty(){names.push(state)}if zap{names.push("Zapret")}
  let info=if names.is_empty(){"Нет активных процессов".to_string()}else{names.join(" + ")};
@@ -113,7 +114,8 @@ fn update(app:&AppHandle,v:View)->tauri::Result<()>{
  menu.append(&sub)?;
  }
  menu.append(&item(app,"warp",if v.warp{"Отключить AWG 2.0"}else if v.has_warp{"Подключить AWG 2.0"}else{"Настроить AWG 2.0…"},true)?)?;
- menu.append(&item(app,"zap",if v.zap{"Остановить Zapret"}else if v.service{"Остановить службу Zapret…"}else if v.external||!v.has_zap{"Открыть Zapret…"}else{"Запустить Zapret…"},true)?)?;
+ let zap_label=if v.zap_stale{"Переустановить Zapret…"}else if v.zap{"Остановить Zapret"}else if v.service{"Остановить службу Zapret…"}else if v.external||!v.has_zap{"Открыть Zapret…"}else{"Запустить Zapret…"};
+ menu.append(&item(app,"zap",zap_label,true)?)?;
  menu.append(&PredefinedMenuItem::separator(app)?)?;
  menu.append(&item(app,"settings","Настройки",true)?)?;
  menu.append(&item(app,"exit","Выход",true)?)?;
